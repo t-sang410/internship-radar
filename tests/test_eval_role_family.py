@@ -70,6 +70,14 @@ def test_sample_is_repeatable_grows_as_a_prefix_and_skips_stubs(conn):
     assert [r["upsert_key"] for r in six[:3]] == [r["upsert_key"] for r in three]
     assert len(label_role_family.sample(conn, 50)) == 6 and "stub" not in {r["upsert_key"] for r in six}
 
+    # More postings arrive later: the ones already in the sample keep their relative order.
+    conn.execute("""INSERT INTO jobs (company, title, title_normalized, upsert_key, jd_text, source,
+                                      scraped_date, first_seen_date, last_seen_date)
+                    VALUES ('New Co', 'Cloud Engineer Intern', 'x', 'later', ?, 'greenhouse', 'd', 'd', 'd')""",
+                 ("You will run our cloud platform." + PAD,))
+    seven = [r["upsert_key"] for r in label_role_family.sample(conn, 50)]
+    assert [k for k in seven if k != "later"] == [r["upsert_key"] for r in six]
+
 
 def test_labelling_saves_each_answer_resumes_and_never_shows_a_prediction(conn, tmp_path):
     path = tmp_path / "labels.csv"

@@ -8,7 +8,9 @@ type the number of the family. The classifier's own answer is never shown: seein
 first would pull your label toward it and make the accuracy number look better than it is.
 
 The sample is a plain random draw (fixed seed) from the postings the skill tables count,
-so accuracy on it estimates accuracy on that whole set. Labels are saved one at a time to
+so accuracy on it estimates accuracy on that whole set. Label after `fetch-text` has
+finished if you can: postings fetched later join the draw, and labels made before then
+lean toward the postings that were available early. Labels are saved one at a time to
 eval/labels/role_family.csv, so quitting loses nothing.
 
 Label what the intern would actually do. Use "Software engineering (general)" when the
@@ -18,7 +20,7 @@ posting really is unspecialised or the intern could land on any team.
 from __future__ import annotations
 
 import argparse
-import random
+import hashlib
 import sys
 import textwrap
 from typing import Callable
@@ -31,16 +33,23 @@ SEED = 20261225
 PREVIEW_CHARS = 1800
 
 
+def _rank(seed: int, upsert_key: str) -> str:
+    return hashlib.sha256(f"{seed}:{upsert_key}".encode()).hexdigest()
+
+
 def sample(conn, n: int, *, seed: int = SEED) -> list[dict]:
-    """The same n postings every time for a given database and seed. Asking for a larger
-    n later keeps the earlier ones (it is a prefix of one shuffled order)."""
-    pop = skill_stats.population(conn)
-    random.Random(seed).shuffle(pop)
+    """A random sample of the postings the skill tables count, that stays put.
+
+    Each posting gets a fixed pseudo-random rank (a hash of the seed and its key) and the
+    n lowest ranks are the sample. So the same database gives the same sample, asking for
+    a larger n keeps the earlier postings, and when more postings are fetched later the
+    ones already labelled keep their place in the order instead of being reshuffled."""
     out = []
-    for r in pop[:n]:
+    for r in skill_stats.population(conn):
         row = conn.execute("SELECT upsert_key, company, title, jd_text FROM jobs WHERE id=?", (r["id"],)).fetchone()
         out.append(dict(row))
-    return out
+    out.sort(key=lambda row: _rank(seed, row["upsert_key"]))
+    return out[:n]
 
 
 def preview(jd_text: str, chars: int = PREVIEW_CHARS) -> str:

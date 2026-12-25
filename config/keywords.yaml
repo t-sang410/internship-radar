@@ -104,7 +104,7 @@ keywords:
   - { term: three.js, aliases: [threejs, Three.js] }
   - { term: 3D graphics, aliases: [3D rendering, point clouds, point cloud, meshes, 3D visualization] }
   - { term: Data visualization, aliases: [data visualisation, visualization, visualisation] }
-  - { term: Data analysis, aliases: [data analytics, analytics] }
+  - { term: Data analysis, aliases: [data analytics, analytics], kind: domain }   # names the job, not a skill
   - { term: Dashboards, aliases: [dashboard] }
   - { term: Tableau }
   - { term: Power BI }
