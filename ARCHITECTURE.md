@@ -234,6 +234,10 @@ tests use small hand-written postings, and the awkward cases are real posting li
 - Pages that disallow crawlers or sit behind a bot check are not fetched, so employers on
   those systems are under-represented. Pages that need JavaScript are only read when
   `fetch-text --browser` is run (2026-12-26: 237 of 258 such pages rendered).
+- One list (vanshb03) links every posting through a short-link host whose robots.txt
+  disallows crawlers, so its 1,185 rows never get text and never count in a skill table.
+  The list is kept as a source anyway: on 2026-12-26, 140 of the 659 open roles appeared on
+  no other source.
 - A rendered page can belong to a posting that has closed: some sites keep the description
   up under a "no longer available" banner (7 of 237 rendered pages). Those still count in
   the skill tables, and nothing yet marks the posting as closed.
