@@ -13,7 +13,7 @@ This repo has two parts so far: the postings pipeline with the analysis that tur
 postings into "what does this role ask for", and a resume reader that scores how strongly
 a resume backs up each skill. Matching the two is next.
 
-`Python` · `SQLite` · `httpx` · `Playwright` · `pytest` (412 tests)
+`Python` · `SQLite` · `httpx` · `Playwright` · `pytest` (407 tests)
 
 How the pieces fit together, the data model and the reasons behind the design are in
 [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -31,7 +31,7 @@ How the pieces fit together, the data model and the reasons behind the design ar
 | Role family | `tools/role_family.py`, `config/role_families.yaml` | Sorts each posting into one of ten role families (full-stack, backend, frontend, mobile, data science, ML/AI, data engineering, QA/test, DevOps/cloud, embedded) by ordered title rules. Generic titles go to a "general" bucket instead of being guessed. |
 | Skills | `tools/skills.py`, `config/keywords.yaml` | Finds the skills each posting mentions and whether they sit under requirements or nice-to-haves. Short names like Go, R and C only count next to other languages. |
 | Skill demand | `tools/skill_stats.py` | For each role family, the share of postings that mention each skill, with the number of postings behind it. Families with fewer than 30 postings say "not enough data". |
-| Read a resume | `tools/resume.py`, `config/scoring.yaml` | Splits a resume (plain text) into sections and into separate jobs and projects, finds skills with the same vocabulary the postings use, and gives each skill an evidence score from 0 to 1: used at a job 1.0, in a project 0.6, coursework 0.3, only in a skills list 0.2, plus 0.15 for each further job or project. The resume is handled in memory and never stored or logged. |
+| Read a resume | `tools/resume.py`, `config/scoring.yaml` | Splits a resume (plain text) into sections and into separate jobs and projects, finds skills with the same vocabulary the postings use, and gives each skill an evidence score from 0 to 1: used at a job 1.0, in a project 0.6, coursework 0.3, only in a skills list 0.2, plus 0.15 for each further job or project. The resume is handled in memory and never stored, logged or sent anywhere. A resume it cannot read (unrecognised headings, jobs without dates) is not guessed at: it says what could not be read and what to change. |
 | Measure | `eval/` | A labelling script for hand-labelling a random sample of postings, and a command that prints the classifier's accuracy against those labels. For resumes, a command that prints section accuracy and skill precision and recall against hand-labelled resumes. |
 
 A full run on 2026-12-25 read about 28,900 postings from the seven sources and kept the
@@ -138,7 +138,6 @@ tools/
   skills.py        skills per posting, required vs nice-to-have
   skill_stats.py   per-family skill demand table
   resume.py        read a resume: sections, jobs and projects, evidence score per skill
-  llm_sections.py  optional LLM fallback for resumes with no recognisable headings
 eval/              hand-labelling script, classifier accuracy, resume-reader accuracy
 config/            companies, filter rules, role families, skill vocabulary, evidence weights
 tests/             pytest; recorded API fixtures in tools/scrapers/fixtures/, others in tests/fixtures/

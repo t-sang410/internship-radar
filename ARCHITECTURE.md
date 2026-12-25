@@ -69,7 +69,7 @@ flowchart TD
     KW[config/keywords.yaml<br/>one skill vocabulary] --> SK
     KW --> RES
     CV[A resume as text<br/>in memory only, never stored] --> RES[resume.py<br/>sections, then jobs and projects]
-    RES -.->|no headings recognised,<br/>optional| LSEC[llm_sections.py<br/>returns section boundaries only]
+    RES -.->|headings or dates missing| PROB[problems: what could not be read<br/>and what to change]
     RES --> EVID[evidence per skill, 0 to 1<br/>weights in config/scoring.yaml]
     RES --> EVR[eval/resume.py<br/>section accuracy,<br/>skill precision and recall]
 ```
@@ -108,8 +108,7 @@ python -m eval.resume                # the resume reader against hand-labelled r
 | `eval/label_role_family.py` | Interactive hand-labelling of a random sample | you | `skill_stats.population`, `skills`, `role_family` |
 | `eval/role_family.py` | Accuracy, per-family precision and recall, common mix-ups | you | `eval/labels.py`, `role_family`, `db` |
 
-| `tools/resume.py` | Read one resume (text): section headings, jobs and projects, skills per section, an evidence score per skill. Stores nothing | you, `eval/resume.py` | `skills` (vocabulary and matcher), `config/scoring.yaml` |
-| `tools/llm_sections.py` | Optional fallback for resumes with no recognisable headings: asks Claude Haiku where sections start. Contact details are masked first; nothing is cached | `resume.py --llm` | `resume` (section ids), the `anthropic` package |
+| `tools/resume.py` | Read one resume (text): section headings, jobs and projects, skills per section, an evidence score per skill, and a list of problems when it cannot be read. Stores nothing, sends nothing | you, `eval/resume.py` | `skills` (vocabulary and matcher), `config/scoring.yaml` |
 | `eval/resume.py` | Section accuracy and skill precision/recall against hand-labelled resumes; writes an empty labels template | you | `resume`, `skills` |
 
 `tools/hunt.py` imports the analysis modules inside its functions, so `skills.py` and
@@ -250,13 +249,19 @@ the person and argued with.
 short line made only of heading words, so "Work Experience" starts a section and
 "Experience building REST APIs" does not. Jobs and projects are split on their title lines,
 with wrapped bullets kept with their bullet. Rules are free, instant and explainable, and
-they keep the resume on the machine. The optional LLM step is only for resumes whose
-headings the rules do not recognise, and it is asked for boundaries only.
+they keep the resume on the machine.
+
+**A resume the rules cannot read is reported, not guessed at.** There is no LLM step for
+resumes. When headings are not recognised, when jobs carry no dates, or when a section
+reads as one block, `resume.problems()` says so in plain words and says what to change.
+An earlier version handed such resumes to an LLM to find the sections; it was removed
+because the honest and more useful answer is to tell the person. Commercial resume
+parsers, which most employers' applicant tracking systems rely on, depend on the same
+cues, so a resume this tool cannot read is one to fix, not to work around.
 
 **A resume is never stored.** `tools/resume.py` takes text and returns a result; it has no
-database access, writes no file and logs nothing, and a test fails if that changes. The
-optional LLM step masks emails, phone numbers and links before sending and does not cache.
-The only resumes on disk are the hand-labelled ones used for evaluation, in
+database access, writes no file, logs nothing and calls no API, and a test fails if that
+changes. The only resumes on disk are the hand-labelled ones used for evaluation, in
 `eval/resumes/`, which is git-ignored.
 
 **Privacy and limits.** The database, with posting text, stays local and git-ignored;
@@ -300,8 +305,8 @@ is checked against labels that disagree with the tool.
 - It only finds what is written. "Trained a PyTorch model to classify camera frames" gives
   PyTorch, and neither Machine Learning nor Computer Vision.
 - Headings must be made of known heading words; a resume with inventive headings ("Things
-  I've built") is read as one block, where every skill scores as a bare claim, unless the
-  optional LLM step is used.
+  I've built") is read as one block, where every skill scores as a bare claim. The person
+  is told which headings to use.
 - Splitting jobs and projects relies on bullets, dates and blank lines. A resume pasted as
   one unbroken paragraph per section counts as one job or project.
 - Three evidence weights (activities, certifications, summary lines) were not in the

@@ -14,10 +14,12 @@ Three steps, all on plain text:
      The weights are in config/scoring.yaml.
 
 The resume is handled in memory only. This module writes no file, no database row and no
-log line, and nothing here should start to: a resume is someone's personal data.
+log line, and nothing here should start to: a resume is someone's personal data. It is
+also never sent anywhere: there is no LLM step.
 
-Resumes with no recognisable headings can be given to an optional fallback (see
-tools/llm_sections.py) that returns section boundaries only.
+A resume the rules cannot read (no recognisable headings, no dates) is not guessed at.
+`problems()` says what could not be read and what to change, because the resume parsers
+employers use depend on the same cues: standard headings, and dates on each job.
 """
 
 from __future__ import annotations
@@ -28,8 +30,6 @@ import sys
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Callable
-
 import yaml
 
 from tools import skills
@@ -41,10 +41,6 @@ CERTIFICATIONS, ACTIVITIES, OTHER = "certifications", "activities", "other"
 SECTIONS = (EXPERIENCE, PROJECTS, EDUCATION, SKILLS, CERTIFICATIONS, ACTIVITIES, OTHER)
 ENTRY_SECTIONS = (EXPERIENCE, PROJECTS, ACTIVITIES)     # sections made of separate jobs / projects
 CORE_SECTIONS = (EXPERIENCE, PROJECTS, EDUCATION, SKILLS)
-
-# A fallback takes the resume's lines and returns [(line number, section), ...]: where each
-# section starts. It returns None when it has no answer.
-Fallback = Callable[[list[str]], "list[tuple[int, str]] | None"]
 
 
 # ----- 1. sections -----
@@ -158,7 +154,7 @@ def _entries(block: list[tuple[str, bool]]) -> list[int]:
     return out
 
 
-def parse(text: str, *, fallback: Fallback | None = None) -> list[Line]:
+def parse(text: str) -> list[Line]:
     """The resume's non-empty lines, each with its section and entry."""
     raw_lines = text.splitlines()
     marks: list[tuple[int, str, str, bool]] = []     # (number, raw, section, is heading)
@@ -174,11 +170,6 @@ def parse(text: str, *, fallback: Fallback | None = None) -> list[Line]:
                 marks.append((number, rest, section, False))
             continue
         marks.append((number, raw, section, False))
-
-    if fallback is not None and needs_fallback(marks):
-        boundaries = fallback(raw_lines)
-        if boundaries:
-            marks = _apply_boundaries(raw_lines, boundaries)
 
     blank_before = {n for n in range(2, len(raw_lines) + 1) if not raw_lines[n - 2].strip()}
     lines: list[Line] = []
@@ -204,24 +195,6 @@ def parse(text: str, *, fallback: Fallback | None = None) -> list[Line]:
             lines.append(Line(number, raw.strip(), sec, entry, is_heading))
         i = j
     return lines
-
-
-def needs_fallback(marks) -> bool:
-    """True when heading rules found fewer than two of the four main sections in a resume
-    long enough to have them."""
-    found = {m[2] for m in marks if m[3]}
-    return len(marks) >= 12 and len(found & set(CORE_SECTIONS)) < 2
-
-
-def _apply_boundaries(raw_lines: list[str], boundaries: list[tuple[int, str]]) -> list[tuple[int, str, str, bool]]:
-    starts = dict(boundaries)
-    marks = []
-    section = OTHER
-    for number, raw in enumerate(raw_lines, start=1):
-        section = starts.get(number, section)
-        if raw.strip():
-            marks.append((number, raw, section, False))
-    return marks
 
 
 # ----- 3. evidence -----
@@ -310,10 +283,62 @@ def evidence(lines: list[Line], vocabulary: tuple[skills.Skill, ...] | None = No
     return out
 
 
+# ----- what could not be read -----
+
+@dataclass(frozen=True)
+class Problem:
+    code: str         # stable id, for tests and a future front end
+    message: str      # what to tell the person
+
+
+MIN_LINES = 8          # fewer non-empty lines than this is not a whole resume
+MIN_LINES_FOR_SECTIONS = 12
+
+
+def problems(lines: list[Line]) -> list[Problem]:
+    """Why this resume could not be read well, in plain words, with what to change.
+
+    Nothing here is guessed at or patched over. The advice is the same a careful reader
+    would give, and it matters beyond this tool: resume parsers used by employers also
+    rely on standard headings and on dates to tell jobs apart."""
+    out: list[Problem] = []
+    content = [ln for ln in lines if not ln.heading]
+    if len(content) < MIN_LINES:
+        out.append(Problem("too_short",
+                           "Very little text was read. If you pasted from a PDF, check that the text "
+                           "copied: a resume saved as an image or built from text boxes often does not."))
+        return out
+    found = [s for s in CORE_SECTIONS if any(ln.heading and ln.section == s for ln in lines)]
+    if len(content) >= MIN_LINES_FOR_SECTIONS and len(found) < 2:
+        names = ", ".join(found) if found else "none"
+        out.append(Problem("headings",
+                           f"Section headings were not recognised (found: {names}). Put standard headings "
+                           "on their own lines, such as Experience, Projects, Education and Skills. "
+                           "Without them, every skill can only be counted as a claim, not as something "
+                           "you used in a job or project."))
+    for section, label in ((EXPERIENCE, "Experience"), (PROJECTS, "Projects")):
+        body = [ln for ln in content if ln.section == section]
+        if section == EXPERIENCE and body and not any(_DATE.search(ln.text) for ln in body):
+            out.append(Problem("no_dates",
+                               "No dates were found under Experience. Give each job a date range such as "
+                               "May 2026 - Aug 2026: dates are how a reader, or a parser, tells one job "
+                               "from the next and sees how recent it was."))
+        entries = {ln.entry for ln in body}
+        if len(body) >= 12 and len(entries) == 1:
+            out.append(Problem(f"one_block_{section}",
+                               f"Everything under {label} was read as a single entry. Start each one with "
+                               "its own title line and put what you did in bullet points below it."))
+    return out
+
+
 @dataclass(frozen=True)
 class Analysis:
     lines: list[Line]
     evidence: dict[str, Evidence]
+
+    @property
+    def problems(self) -> list[Problem]:
+        return problems(self.lines)
 
     @property
     def sections(self) -> dict[str, int]:
@@ -326,8 +351,8 @@ class Analysis:
         return {section: len(entries) for section, entries in seen.items()}
 
 
-def analyze(text: str, *, fallback: Fallback | None = None) -> Analysis:
-    lines = parse(text, fallback=fallback)
+def analyze(text: str) -> Analysis:
+    lines = parse(text)
     return Analysis(lines, evidence(lines))
 
 
@@ -335,7 +360,10 @@ def format_analysis(a: Analysis, *, include_domain: bool = False) -> str:
     kinds = skills.skill_kinds()
     parts = [f"{s} ({n} entr{'y' if n == 1 else 'ies'})" if s in ENTRY_SECTIONS else s
              for s, n in a.sections.items()]
-    out = ["Sections found: " + ", ".join(parts), "", f"  {'skill':<26}{'evidence':>9}   why"]
+    out = ["Sections found: " + ", ".join(parts)]
+    for problem in a.problems:
+        out += ["", "Could not read this well: " + problem.message]
+    out += ["", f"  {'skill':<26}{'evidence':>9}   why"]
     ranked = sorted(a.evidence.values(), key=lambda e: (-e.score, e.skill.lower()))
     for e in ranked:
         if include_domain or kinds.get(e.skill, "skill") == "skill":
@@ -347,16 +375,9 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Sections, skills and evidence scores for one resume (text)")
     p.add_argument("path", help="a text file, or - for standard input")
     p.add_argument("--all-terms", action="store_true", help="include broad domain terms such as Backend and Cloud")
-    p.add_argument("--llm", action="store_true",
-                   help="if no headings are recognised, ask Claude Haiku where the sections start "
-                        "(sends the resume text to the API; costs credits)")
     a = p.parse_args(argv)
     text = sys.stdin.read() if a.path == "-" else Path(a.path).read_text(encoding="utf-8")
-    fallback = None
-    if a.llm:
-        from tools import llm_sections
-        fallback = llm_sections.SectionFallback()
-    print(format_analysis(analyze(text, fallback=fallback), include_domain=a.all_terms))
+    print(format_analysis(analyze(text), include_domain=a.all_terms))
     return 0
 
 

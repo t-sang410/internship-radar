@@ -1,15 +1,14 @@
-"""The resume reader: sections, entries, evidence scores, and the optional section fallback.
+"""The resume reader: sections, entries, evidence scores, and what it says about a resume
+it cannot read.
 Every resume here is made up; no real person's resume is in the repo."""
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
-from tools import llm_sections, resume
+from tools import resume
 
 FIX = Path(__file__).resolve().parent / "fixtures" / "resumes"
 JORDAN = (FIX / "jordan.txt").read_text()
@@ -151,86 +150,66 @@ def test_short_language_names_need_company_on_the_line():
 
 def test_the_reader_keeps_nothing():
     """A resume is personal data: read in memory, never logged, never written, never put in
-    the database. These modules must not grow a way to do any of that."""
-    root = Path(resume.__file__).resolve().parent
-    for name in ("resume.py", "llm_sections.py"):
-        source = (root / name).read_text()
-        for banned in ("import logging", "from tools import db", "sqlite3", ".write_text(", ".write(", "print(text"):
-            assert banned not in source, f"{name} contains {banned!r}"
+    the database, never sent to an API. The module must not grow a way to do any of that."""
+    source = Path(resume.__file__).read_text()
+    for banned in ("import logging", "from tools import db", "sqlite3", ".write_text(", ".write(", "print(text",
+                   "anthropic", "httpx", "requests"):
+        assert banned not in source, f"tools/resume.py contains {banned!r}"
 
 
-# ----- the optional fallback for resumes without recognisable headings -----
+# ----- resumes the rules cannot read: say so, and say what to change -----
 
-SAM_BOUNDARIES = [(1, "other"), (4, "experience"), (9, "projects"), (16, "skills"), (19, "education")]
+def test_a_standard_resume_has_no_problems():
+    assert resume.analyze(JORDAN).problems == []
 
 
-def test_fallback_is_asked_only_when_headings_are_missing():
-    asked = []
+def test_unrecognised_headings_are_reported_not_guessed():
+    a = resume.analyze(SAM)                       # "WHERE I'VE WORKED", "THINGS I'VE BUILT", ...
+    assert a.sections == {"other": 0}
+    assert a.evidence["Java"].score == 0.2        # found, but nothing says where it was used
+    assert [p.code for p in a.problems] == ["headings"]
+    message = a.problems[0].message
+    assert "Experience, Projects, Education and Skills" in message and "found: none" in message
+    assert "Could not read this well" in resume.format_analysis(a)
 
-    def fake(lines):
-        asked.append(lines)
-        return SAM_BOUNDARIES
 
-    resume.analyze(JORDAN, fallback=fake)
-    assert asked == []                                      # headings were found: nothing is sent
-    a = resume.analyze(SAM, fallback=fake)
-    assert len(asked) == 1 and asked[0][3] == "WHERE I'VE WORKED"
+def test_fixing_the_headings_fixes_the_reading():
+    fixed = (SAM.replace("WHERE I'VE WORKED", "EXPERIENCE").replace("THINGS I'VE BUILT", "PROJECTS")
+                .replace("WHAT I KNOW", "SKILLS").replace("SCHOOL", "EDUCATION"))
+    a = resume.analyze(fixed)
+    assert a.problems == []
     assert a.sections == {"other": 0, "experience": 1, "projects": 2, "skills": 0, "education": 0}
     assert a.evidence["Java"].score == 1.0 and a.evidence["Java"].why == "1 job, skills list"
     assert a.evidence["Kotlin"].score == 0.6 and a.evidence["SQL"].score == 0.2
 
 
-def test_without_a_fallback_an_odd_resume_still_gives_weak_evidence():
-    a = resume.analyze(SAM)
-    assert a.sections == {"other": 0}
-    assert a.evidence["Java"].score == 0.2                  # found, but nothing says where it was used
-    assert resume.analyze(SAM, fallback=lambda lines: None).sections == {"other": 0}
+def test_text_that_did_not_copy_is_reported():
+    assert [p.code for p in resume.analyze("Jordan Lee\njordan@example.com\n").problems] == ["too_short"]
+    assert [p.code for p in resume.analyze("").problems] == ["too_short"]
 
 
-class FakeClient:
-    def __init__(self, answers):
-        self.answers = list(answers)
-        self.requests = []
-        self.messages = self
+def test_experience_without_dates_is_reported():
+    text = """Pat Doe
 
-    def create(self, **kw):
-        self.requests.append(kw)
-        answer = self.answers.pop(0)
-        if isinstance(answer, Exception):
-            raise answer
-        if isinstance(answer, SimpleNamespace):
-            return answer
-        return SimpleNamespace(stop_reason="end_turn",
-                               content=[SimpleNamespace(type="text", text=json.dumps(answer))])
+EXPERIENCE
+Acme — Software Intern
+• Built a REST API in Python
+• Wrote the tests
+Beta Corp — QA Intern
+• Wrote Selenium tests
 
+EDUCATION
+Example University, BSc Computer Science
 
-def test_llm_fallback_request_hides_contact_details_and_returns_boundaries():
-    answer = {"sections": [{"line": n, "section": s} for n, s in SAM_BOUNDARIES]}
-    client = FakeClient([answer])
-    fb = llm_sections.SectionFallback(client)
-    assert fb(SAM.splitlines()) == SAM_BOUNDARIES
-    req = client.requests[0]
-    sent = req["messages"][0]["content"]
-    assert "sam.rivera@example.com" not in sent and "416-555-0199" not in sent
-    assert "2: Toronto, ON | [email] | [phone]" in sent and "4: WHERE I'VE WORKED" in sent
-    assert req["model"] == "claude-haiku-5-5"
-    schema = req["output_config"]["format"]["schema"]
-    assert schema["properties"]["sections"]["items"]["properties"]["section"]["enum"] == list(resume.SECTIONS)
+SKILLS
+Python, Java, SQL, Git
+"""
+    a = resume.analyze(text)
+    assert [p.code for p in a.problems] == ["no_dates"]
+    assert a.sections["experience"] == 2          # the bullets still separate the two jobs
 
 
-def test_llm_fallback_makes_no_client_until_it_is_called():
-    assert llm_sections.SectionFallback()._client is None
-
-
-@pytest.mark.parametrize("answer", [
-    RuntimeError("network"),
-    SimpleNamespace(stop_reason="refusal", content=[]),
-    SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text="not json")]),
-    {"sections": []},
-    {"sections": [{"line": 4, "section": "experience"}, {"line": 2, "section": "skills"}]},   # out of order
-    {"sections": [{"line": 999, "section": "experience"}]},                                    # past the end
-    {"sections": [{"line": 1, "section": "hobbies"}]},                                         # not a section
-])
-def test_llm_fallback_throws_away_anything_but_a_clean_answer(answer):
-    fb = llm_sections.SectionFallback(FakeClient([answer]))
-    assert fb(SAM.splitlines()) is None
+def test_a_wall_of_text_is_reported_as_one_entry():
+    lines = "\n".join(f"Worked on the {name} service in Python and Java" for name in "abcdefghijklm")
+    a = resume.analyze(f"EXPERIENCE\nAcme, Intern, May 2026 – Aug 2026\n{lines}\n\nSKILLS\nPython\n")
+    assert [p.code for p in a.problems] == ["one_block_experience"]
