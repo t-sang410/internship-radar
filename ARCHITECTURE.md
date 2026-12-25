@@ -82,7 +82,7 @@ python -m eval.role_family           # classifier accuracy against those labels
 | `tools/hunt.py` | The command-line entry point and orchestrator: `discover`, `refilter`, `dedupe`, `fetch-text`, `analyze` | you | all of the above and below |
 | `tools/fetch_jd.py` | Fetch one posting's text, and `backfill` every stub row. Holds the politeness rules | `hunt.fetch_text` | `db`, `normalize`, `ats_common`, `lever` parser |
 | `tools/role_family.py` | Role family from the title, by ordered rules. Hands generic titles to a fallback if one is given | `hunt.analyze`, `eval` | `config/role_families.yaml`, `db` |
-| `tools/llm_family.py` | The optional fallback: asks Claude Haiku for a family, constrained to a JSON schema, cached, capped | `hunt.analyze --llm` | `role_family`, `db`, `normalize`, the `anthropic` package |
+| `tools/llm_family.py` | The optional fallback: asks Claude Haiku for a family, constrained to a JSON schema, cached, capped | `hunt.analyze` (new requests only with `--llm`) | `role_family`, `db`, `normalize`, the `anthropic` package |
 | `tools/skills.py` | Find skills in posting text, mark required / nice / other, drop company boilerplate | `hunt.analyze`, `eval.label_role_family` | `config/keywords.yaml`, `db`, `hunt` (dedupe key), `hunt_filter` |
 | `tools/skill_stats.py` | Per family: N, number of companies, and the share of postings mentioning each skill. Prints the table | `hunt.analyze`, you | `db`, `hunt`, `role_family`, `skills` |
 | `eval/label_role_family.py` | Interactive hand-labelling of a random sample | you | `skill_stats.population`, `skills`, `role_family` |
@@ -143,8 +143,10 @@ applies each migration once, so an existing database keeps its rows when tables 
 YAML file. Rules are free, instant, and explainable: each decision stores the rule that
 made it. About 30% of internship titles name no specialty ("Software Engineer Intern");
 those go to a `general_swe` bucket rather than being guessed. An optional LLM step can
-read the posting text for exactly those rows. It is off by default, its answers are
-constrained to the known family ids, cached by the hash of the text, and capped per run.
+read the posting text for exactly those rows. New requests are off by default (`--llm`
+turns them on), and its answers are constrained to the known family ids, cached by the hash
+of the text, and capped per run. Every later `analyze` reuses the cached answers without
+sending anything, so a run without `--llm` gives the same tables as the run with it.
 Whether it helps is a number, not an opinion: `eval/role_family.py` reports accuracy per
 decision method against hand labels.
 
@@ -235,7 +237,9 @@ tests use small hand-written postings, and the awkward cases are real posting li
   (about 575 postings at about 240 employers on 2026-12-25) shrinks slowly if at all, and
   large employers that use Workday count for less in the tables than they should.
 - Without the LLM fallback, roles with generic titles stay in `general_swe`, which keeps
-  full-stack, backend, frontend and mobile small.
+  full-stack, backend, frontend and mobile small. With it (first run 2026-12-25: 312
+  postings read, 146 moved out of `general_swe`), those families are larger, but its
+  answers have not been measured against hand labels yet.
 
 ## Not built yet
 

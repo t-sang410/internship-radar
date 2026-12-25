@@ -314,14 +314,13 @@ def analyze(*, use_llm: bool = False, max_llm_calls: int | None = None) -> tuple
     db.migrate()
     conn = db.connect()
     try:
-        fallback = None
-        if use_llm:
-            from tools import llm_family
-            kw = {} if max_llm_calls is None else {"max_calls": max_llm_calls}
-            fallback = llm_family.LlmFallback(conn, **kw)
+        # Answers the LLM fallback has already given are always used (they are cached by
+        # jd_hash). Only --llm allows new requests, which cost API credits.
+        from tools import llm_family
+        new_calls = 0 if not use_llm else llm_family.MAX_CALLS if max_llm_calls is None else max_llm_calls
+        fallback = llm_family.LlmFallback(conn, max_calls=new_calls)
         result: dict = {"families_all_rows": role_family.classify_all(conn, fallback=fallback)}
-        if fallback is not None:
-            result["llm"] = fallback.summary()
+        result["llm"] = fallback.summary()
         result["skills"] = skills.extract_all(conn)
         result["postings_per_family"] = skill_stats.compute(conn)
         return result, skill_stats.format_report(conn)

@@ -178,6 +178,19 @@ def test_llm_failures_are_not_cached(conn):
     assert conn.execute("SELECT COUNT(*) FROM llm_family_cache").fetchone()[0] == 1
 
 
+def test_cached_answers_are_used_without_a_client_or_new_calls(conn):
+    """A plain `analyze` must not undo an `analyze --llm`: it reuses the cache, asks nothing."""
+    paid = llm_family.LlmFallback(conn, FakeClient(["backend"]))
+    assert paid("Software Engineer Intern", REAL_JD) == "backend"
+    conn.commit()
+
+    free = llm_family.LlmFallback(conn, max_calls=0)          # no client given, none made
+    assert free("Software Engineer Intern", REAL_JD) == "backend"
+    assert free("Software Engineer Intern", REAL_JD + " More text never seen before.") is None
+    assert free._client is None
+    assert free.summary() == {"llm_calls": 0, "llm_cache_hits": 1, "llm_skipped_cap": 1, "llm_failed": 0}
+
+
 def test_classify_all_with_llm(conn):
     add_job(conn, "a", "Software Engineer Intern")
     fb = llm_family.LlmFallback(conn, FakeClient(["full_stack"]))

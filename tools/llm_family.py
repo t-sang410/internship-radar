@@ -1,11 +1,15 @@
 """Optional LLM fallback for generic titles ("Software Engineer Intern").
 
-Off unless asked for: `python -m tools.hunt analyze --llm`. It costs API credits, so it
+New requests are off unless asked for: `python -m tools.hunt analyze --llm`. It costs
+API credits, so it
 
   - only sees postings the title rules could not place (see tools/role_family.py)
   - caches every answer by jd_hash in llm_family_cache: the same text is never sent twice
   - stops calling after `max_calls` new requests in one run (the cost cap)
   - sends the posting's title and text only; nothing about any person
+
+A plain `analyze` runs it with `max_calls=0`: answers already in the cache are used, and
+nothing is sent. Otherwise a run without --llm would quietly undo a run with it.
 
 The model is asked for one family id as JSON, constrained by a schema, so the answer is
 always one of the known ids. Needs `pip install anthropic` and an API key in the environment.
@@ -53,11 +57,8 @@ class LlmFallback:
     """Callable (title, jd_text) -> family id or None, with a cache and a call cap."""
 
     def __init__(self, conn, client: Any = None, *, model: str = MODEL, max_calls: int = MAX_CALLS) -> None:
-        if client is None:
-            import anthropic  # imported here so the rest of the project runs without it
-            client = anthropic.Anthropic()
         self.conn = conn
-        self.client = client
+        self._client = client      # made on first use: cached answers need no SDK and no key
         self.model = model
         self.max_calls = max_calls
         self.calls = 0
@@ -66,6 +67,13 @@ class LlmFallback:
         self.failed = 0
         self._system = build_system()
         self._schema = build_schema()
+
+    @property
+    def client(self) -> Any:
+        if self._client is None:
+            import anthropic  # imported here so the rest of the project runs without it
+            self._client = anthropic.Anthropic()
+        return self._client
 
     def __call__(self, title: str, jd_text: str) -> str | None:
         key = normalize.jd_hash(jd_text)
@@ -88,8 +96,9 @@ class LlmFallback:
         return family
 
     def _ask(self, title: str, jd_text: str) -> str | None:
+        client = self.client     # outside the try: a missing SDK or key should stop the run loudly
         try:
-            response = self.client.messages.create(
+            response = client.messages.create(
                 model=self.model,
                 max_tokens=2000,
                 system=self._system,

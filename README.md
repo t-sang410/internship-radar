@@ -12,7 +12,7 @@ ML, ...), paste your resume, and see
 This repo has the data side so far: the postings pipeline, and the analysis that turns
 postings into "what does this role ask for". The resume analysis is in progress.
 
-`Python` · `SQLite` · `httpx` · `Playwright` · `pytest` (352 tests)
+`Python` · `SQLite` · `httpx` · `Playwright` · `pytest` (353 tests)
 
 How the pieces fit together, the data model and the reasons behind the design are in
 [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -39,20 +39,22 @@ comes to 907 distinct roles at 348 companies.
 ### What the data says so far
 
 Three of the ten role families have enough postings for a table today (ML/AI, data science
-and embedded). The rest print "not enough data" until more text is fetched and generic
-titles like "Software Engineer Intern" are sorted by their posting text.
+and embedded). The rest print "not enough data". Generic titles like "Software Engineer
+Intern" have been sorted by their posting text with the optional LLM step, which brought
+data engineering (25), backend (24) and full-stack (20) close to the 30 needed. Those
+answers have not been checked against hand labels yet.
 
 ```
-ML / AI (N = 209 postings with text, from 114 companies)
+ML / AI (N = 224 postings with text, from 118 companies)
   skill                          mentioned   in requirements
-  Python                          73% (153)        43% ( 90)
-  Machine Learning                71% (148)        36% ( 75)
-  LLM                             47% ( 98)        14% ( 30)
-  PyTorch                         41% ( 86)        22% ( 47)
-  AI agents                       36% ( 76)        11% ( 22)
-  Deep Learning                   32% ( 66)        15% ( 31)
+  Python                          73% (163)        43% ( 96)
+  Machine Learning                70% (157)        37% ( 82)
+  LLM                             46% (103)        15% ( 34)
+  PyTorch                         40% ( 90)        22% ( 50)
+  AI agents                       37% ( 83)        11% ( 25)
+  Deep Learning                   30% ( 66)        14% ( 31)
 
-Backend (N = 8 postings with text, from 7 companies)
+Backend (N = 24 postings with text, from 19 companies)
   not enough data: need at least 30 postings
 ```
 
@@ -80,7 +82,8 @@ python -m venv .venv
 
 `discover --sources greenhouse,simplify` runs only some sources. No API keys are needed.
 `analyze --llm` is optional: it asks Claude Haiku about postings whose title names no
-specialty, which needs `pip install anthropic` and an API key, and costs credits.
+specialty, which needs `pip install anthropic` and an API key, and costs credits. Its
+answers are saved, so a later plain `analyze` reuses them and sends nothing.
 
 ## Configuration
 

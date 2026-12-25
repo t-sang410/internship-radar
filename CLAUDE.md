@@ -24,5 +24,6 @@ and ARCHITECTURE.md.
 - Schema changes go in `db.MIGRATIONS` as a new version; never edit a released migration.
 - Keep ARCHITECTURE.md current when modules, tables or design choices change.
 - The LLM fallback (`analyze --llm`) spends API credits: never run it without being asked.
+  A plain `analyze` reuses its cached answers (`llm_family_cache`) and sends nothing.
 - `.tmp/` is git-ignored. It holds fetched posting text that takes hours to collect politely,
   so don't delete `.tmp/jobs.db` casually. `notes/` is private and git-ignored.
