@@ -33,8 +33,8 @@ How the pieces fit together, the data model and the reasons behind the design ar
 | Measure | `eval/` | A labelling script for hand-labelling a random sample of postings, and a command that prints the classifier's accuracy against those labels. |
 
 A full run on 2026-12-25 read about 28,900 postings from the seven sources and kept the
-3,444 that are technical internships. 1,061 of those have their posting text so far, which
-comes to 886 distinct roles at 345 companies.
+3,444 that are technical internships. 1,076 of those have their posting text so far, which
+comes to 901 distinct roles at 347 companies.
 
 ### What the data says so far
 
@@ -43,13 +43,13 @@ and embedded). The rest print "not enough data" until more text is fetched and g
 titles like "Software Engineer Intern" are sorted by their posting text.
 
 ```
-ML / AI (N = 206 postings with text, from 112 companies)
+ML / AI (N = 209 postings with text, from 114 companies)
   skill                          mentioned   in requirements
-  Python                          73% (151)        43% ( 88)
-  Machine Learning                71% (147)        36% ( 74)
-  LLM                             48% ( 98)        15% ( 30)
-  PyTorch                         42% ( 86)        23% ( 47)
-  AI agents                       36% ( 75)        10% ( 21)
+  Python                          73% (153)        43% ( 90)
+  Machine Learning                71% (148)        36% ( 75)
+  LLM                             47% ( 98)        14% ( 30)
+  PyTorch                         41% ( 86)        22% ( 47)
+  AI agents                       36% ( 76)        11% ( 22)
   Deep Learning                   32% ( 66)        15% ( 31)
 
 Backend (N = 7 postings with text, from 7 companies)

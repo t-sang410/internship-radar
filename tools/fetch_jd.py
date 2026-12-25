@@ -52,6 +52,8 @@ MAX_REDIRECTS = 5
 PER_SITE_DELAY_S = 2.0
 # Sites that have told us the default is too fast. Workday answered 429 at one request
 # every 2 seconds on 2026-12-25, and again 8 minutes later, so it starts much slower.
+# It answered 429 at this pace too (third request of a run, same day), so this value is
+# not known to be slow enough; the two-429 stop rule is what keeps the fetcher polite.
 SITE_DELAYS_S = {"myworkdayjobs.com": 10.0}
 MAX_DELAY_S = 60.0
 SITE_BLOCK_LIMIT = 3        # refusals in a row before the rest of a site is skipped this run

@@ -223,6 +223,10 @@ tests use small hand-written postings, and the awkward cases are real posting li
   counted, and a degree line ("a degree in Statistics") counts as a mention.
 - Pages that need JavaScript, disallow crawlers, or sit behind a bot check are not fetched,
   so employers on those systems are under-represented.
+- Workday postings mostly have no text. Workday answered 429 at one request every 2 seconds
+  and again at one every 10 seconds, and the fetcher stops a site after two 429s in a run.
+  On 2026-12-25 that left about 580 postings at about 240 employers without text, so large
+  employers that use Workday count for less in the tables than they should.
 - Without the LLM fallback, roles with generic titles stay in `general_swe`, which keeps
   full-stack, backend, frontend and mobile small.
 
