@@ -243,9 +243,11 @@ tests use small hand-written postings, and the awkward cases are real posting li
   (about 575 postings at about 240 employers on 2026-12-25) shrinks slowly if at all, and
   large employers that use Workday count for less in the tables than they should.
 - Without the LLM fallback, roles with generic titles stay in `general_swe`, which keeps
-  full-stack, backend, frontend and mobile small. With it (first run 2026-12-25: 312
-  postings read, 146 moved out of `general_swe`), those families are larger, but its
-  answers have not been measured against hand labels yet.
+  full-stack, backend, frontend and mobile small. With it (388 postings read by
+  2026-12-26, 187 moved out of `general_swe`), those families are larger, but its answers
+  have not been measured against hand labels yet, and some tables depend on them heavily:
+  20 of the 31 full-stack postings and 19 of the 27 backend postings were placed by it.
+  The table does not yet show how many of its postings came from the LLM.
 
 ## Not built yet
 

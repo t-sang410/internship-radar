@@ -38,23 +38,24 @@ comes to 1,139 distinct roles at 460 companies.
 
 ### What the data says so far
 
-Four of the ten role families have enough postings for a table today (ML/AI, data science,
-embedded and data engineering). The rest print "not enough data"; backend (24), full-stack
-(23) and DevOps/cloud (22) are the closest to the 30 needed. Generic titles like "Software
+Five of the ten role families have enough postings for a table today (ML/AI, data science,
+embedded, data engineering and full-stack). The rest print "not enough data"; backend (27)
+and DevOps/cloud (22) are the closest to the 30 needed. Generic titles like "Software
 Engineer Intern" have been sorted by their posting text with the optional LLM step. Those
-answers have not been checked against hand labels yet.
+answers have not been checked against hand labels yet, and the full-stack table leans on
+them: 20 of its 31 postings were placed by the LLM.
 
 ```
-ML / AI (N = 256 postings with text, from 139 companies)
+ML / AI (N = 261 postings with text, from 139 companies)
   skill                          mentioned   in requirements
-  Python                          72% (185)        44% (113)
-  Machine Learning                68% (175)        36% ( 93)
-  LLM                             46% (119)        16% ( 40)
-  AI agents                       40% (101)        12% ( 32)
-  PyTorch                         36% ( 93)        21% ( 53)
-  Deep Learning                   27% ( 70)        14% ( 35)
+  Python                          72% (188)        44% (116)
+  Machine Learning                68% (177)        36% ( 95)
+  LLM                             46% (120)        16% ( 41)
+  AI agents                       39% (101)        12% ( 32)
+  PyTorch                         36% ( 95)        21% ( 55)
+  Deep Learning                   27% ( 71)        14% ( 36)
 
-Backend (N = 24 postings with text, from 19 companies)
+Backend (N = 27 postings with text, from 21 companies)
   not enough data: need at least 30 postings
 ```
 
