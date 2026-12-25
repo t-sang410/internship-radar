@@ -195,8 +195,10 @@ on postings per run (Workday: one request a minute, 5 postings a run). Because e
 is fetched only once, a small budget per run still works through a backlog over several
 days. When a cap means only some of a site's postings can be fetched, `hunt.fetch_priority`
 puts postings from role families that have no skill table yet first, then generic software
-titles, then the rest. Headless Chromium is opt-in and used only when a page loaded normally and its
-text is built by JavaScript.
+titles, then the rest. Headless Chromium is opt-in (`--browser`) and used only when a page loaded normally and its
+text is built by JavaScript. The browser visit waits its turn like any other request, a bot
+check that only appears in the browser is recorded as `blocked`, and a browser that cannot
+start stops the run instead of being written down as a failure of each page.
 
 **Idempotent steps.** `dedupe`, `classify_all`, `extract_all` and `compute` each replace
 their own output and give the same result when run twice on the same data. A daily job can
@@ -229,8 +231,12 @@ tests use small hand-written postings, and the awkward cases are real posting li
   has all its skills counted as "mentioned" and none as "required".
 - Skill matching is vocabulary-based: a skill missing from `config/keywords.yaml` is not
   counted, and a degree line ("a degree in Statistics") counts as a mention.
-- Pages that need JavaScript, disallow crawlers, or sit behind a bot check are not fetched,
-  so employers on those systems are under-represented.
+- Pages that disallow crawlers or sit behind a bot check are not fetched, so employers on
+  those systems are under-represented. Pages that need JavaScript are only read when
+  `fetch-text --browser` is run (2026-12-26: 237 of 258 such pages rendered).
+- A rendered page can belong to a posting that has closed: some sites keep the description
+  up under a "no longer available" banner (7 of 237 rendered pages). Those still count in
+  the skill tables, and nothing yet marks the posting as closed.
 - Workday postings mostly have no text. Workday answered 429 at one request every 2 seconds
   and at one every 10 seconds; at one a minute it answered 11 requests and then refused.
   The fetcher now asks it for 5 postings a run, short role families first, so the backlog

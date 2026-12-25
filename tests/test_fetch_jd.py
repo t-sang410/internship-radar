@@ -223,6 +223,26 @@ def test_browser_only_for_javascript_pages(monkeypatch):
     assert r.ok and r.method == "browser"
 
 
+def test_browser_page_that_is_a_bot_check_is_blocked(monkeypatch):
+    url = "https://b.example.com/jobs/1"
+    monkeypatch.setattr(fetch_jd, "fetch_browser", lambda u: (FIX / "botcheck.html").read_text())
+    f, _, slept = make_fetcher({url: httpx.Response(200, text="<html><body><div id='root'></div></body></html>")},
+                               use_browser=True)
+    r = f.fetch(url)
+    assert r.status == "blocked" and r.method == "browser"
+    assert slept == [2.0, 2.0]       # robots.txt, then the page, then the browser visit: each waits its turn
+
+
+def test_browser_page_prefers_its_job_posting_data(monkeypatch):
+    url = "https://b.example.com/jobs/1"
+    monkeypatch.setattr(fetch_jd, "fetch_browser", lambda u: (FIX / "jsonld_posting.html").read_text())
+    f, _, _ = make_fetcher({url: httpx.Response(200, text="<html><body><div id='root'></div></body></html>")},
+                           use_browser=True)
+    r = f.fetch(url)
+    assert r.ok and r.method == "browser"
+    assert r.text == fetch_jd.jsonld_job_text((FIX / "jsonld_posting.html").read_text())
+
+
 def test_site_of_groups_subdomains_of_one_service():
     assert fetch_jd.site_of("https://clio.wd3.myworkdayjobs.com/x") == "myworkdayjobs.com"
     assert fetch_jd.site_of("https://kla.wd1.myworkdayjobs.com/y") == "myworkdayjobs.com"
@@ -472,6 +492,22 @@ def test_fetch_priority_puts_families_without_a_table_first(conn):
     assert priority({"title": "Software Engineer Intern"}) == 1    # generic: the LLM fallback may place it
     assert priority({"title": "Machine Learning Intern"}) == 2     # already has a table
     assert priority({"title": "Hardware Engineer Intern"}) == 2    # not one of the ten families
+
+
+def test_a_missing_browser_stops_the_run_and_records_nothing(conn, monkeypatch):
+    """Found on the first real --browser run: Chromium was not installed for this Playwright
+    version, and each page was written down as its own `error`, as if the page had failed."""
+    url = "https://b.example.com/jobs/1"
+    add_job(conn, "k1", url)
+
+    def no_browser(u):
+        raise fetch_jd.BrowserUnavailable("Chromium could not start")
+    monkeypatch.setattr(fetch_jd, "fetch_browser", no_browser)
+    f, _, _ = make_fetcher({url: httpx.Response(200, text="<html><body><div id='root'></div></body></html>")},
+                           use_browser=True)
+    with pytest.raises(fetch_jd.BrowserUnavailable):
+        fetch_jd.backfill(conn, f, ["simplify"])
+    assert conn.execute("SELECT COUNT(*) FROM jd_fetches").fetchone()[0] == 0
 
 
 def test_stub_from_a_later_scrape_does_not_wipe_fetched_text(conn):

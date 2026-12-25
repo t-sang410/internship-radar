@@ -423,12 +423,22 @@ class Fetcher:
             return FetchResult(url, ERROR, "http", code, error=f"HTTP {code}")
         method = "http"
         if len(text) < MIN_CHARS and self.use_browser:
-            # The server answered normally; the text is just built by JavaScript.
+            # The server answered normally; the text is just built by JavaScript. The
+            # browser load is one more visit to the site, so it waits its turn too.
+            self.throttle.wait(site_of(hop))
             try:
-                text = _clean(fetch_browser(hop))[:MAX_CHARS]
-                method = "browser"
-            except Exception as e:  # Playwright missing, timeout, ...
+                rendered = fetch_browser(hop)
+            except BrowserUnavailable:
+                raise           # our setup is broken, not this page: stop the run, record nothing
+            except Exception as e:  # timeout, navigation error, ...
                 return FetchResult(url, ERROR, "browser", code, error=f"{type(e).__name__}: {e}"[:300])
+            method = "browser"
+            text = jsonld_job_text(rendered)[:MAX_CHARS]
+            if len(text) < MIN_CHARS:
+                text = _clean(rendered)[:MAX_CHARS]
+            if len(text) < MIN_CHARS and _CHALLENGE.search(rendered[:5000]):
+                # A check that only shows up in a real browser is still a "no".
+                return FetchResult(url, BLOCKED, method, code, error="bot-check page")
         if len(text) < MIN_CHARS:
             return FetchResult(url, THIN, method, code, text)
         if title and not title_matches(title, text):
@@ -446,10 +456,21 @@ class Fetcher:
         return self._fetch_page(url, title)
 
 
+class BrowserUnavailable(RuntimeError):
+    """Headless Chromium cannot start here (Playwright or its browser is not installed)."""
+
+
 def fetch_browser(url: str) -> str:
-    from playwright.sync_api import sync_playwright
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError as e:
+        raise BrowserUnavailable("Playwright is not installed: pip install playwright") from e
     with sync_playwright() as p:
-        b = p.chromium.launch(headless=True)
+        try:
+            b = p.chromium.launch(headless=True)
+        except Exception as e:
+            raise BrowserUnavailable(
+                f"Chromium could not start; run `python -m playwright install chromium` ({e})"[:400]) from e
         try:
             page = b.new_page(user_agent=USER_AGENT)
             page.goto(url, wait_until="networkidle", timeout=45000)
