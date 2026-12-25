@@ -11,8 +11,10 @@ from pathlib import Path
 import httpx
 import pytest
 
-from tools import db, fetch_jd
+from tools import db, fetch_jd, hunt
 
+REAL_SITE_DELAYS = dict(fetch_jd.SITE_DELAYS_S)      # the autouse fixture below empties these
+REAL_SITE_RUN_CAPS = dict(fetch_jd.SITE_RUN_CAPS)
 FIX = Path(__file__).resolve().parent / "fixtures"
 LONG = "<html><body><main><h1>Backend Developer Intern</h1><p>" + "We build payment systems in Go and Postgres. " * 30 + "</p></main></body></html>"
 
@@ -39,6 +41,7 @@ class FakeSite:
 def no_site_specific_delays(monkeypatch):
     """Tests use the default delay everywhere; the Workday override has its own test."""
     monkeypatch.setattr(fetch_jd, "SITE_DELAYS_S", {})
+    monkeypatch.setattr(fetch_jd, "SITE_RUN_CAPS", {})
 
 
 def make_fetcher(routes, **kw):
@@ -246,6 +249,24 @@ def test_sites_that_asked_for_it_start_slower(monkeypatch):
     assert t.delay_for("myworkdayjobs.com") == 10.0 and t.delay_for("example.com") == 2.0
 
 
+def test_workday_gets_one_request_a_minute_and_a_small_budget_per_run():
+    """One request every 10 seconds drew a 429 on the third request, and at one a minute
+    the 12th request did (2026-12-25). A posting can cost two requests (robots.txt first),
+    so the cap keeps a run under that."""
+    assert REAL_SITE_DELAYS["myworkdayjobs.com"] >= 60
+    assert REAL_SITE_RUN_CAPS["myworkdayjobs.com"] * 2 <= 11
+
+
+def test_a_429_slows_down_even_a_site_that_already_waits_a_minute(monkeypatch):
+    monkeypatch.setattr(fetch_jd, "SITE_DELAYS_S", {"myworkdayjobs.com": 60.0})
+    t = fetch_jd.Throttle(sleep=lambda s: None, clock=lambda: 0.0)
+    t.back_off("myworkdayjobs.com", 60)
+    assert t.delay_for("myworkdayjobs.com") == 120.0
+    for _ in range(5):
+        t.back_off("myworkdayjobs.com", 60)
+    assert t.delay_for("myworkdayjobs.com") == fetch_jd.MAX_DELAY_S
+
+
 def test_429_is_rate_limited_and_slows_the_site_down():
     url = "https://careers.example.com/jobs/7"
     f, site, slept = make_fetcher({url: httpx.Response(429, headers={"Retry-After": "90"}),
@@ -397,6 +418,60 @@ def test_backfill_limit(conn):
     f, _, _ = make_fetcher({u: httpx.Response(200, text=LONG) for u in urls})
     counts = fetch_jd.backfill(conn, f, ["simplify"], limit=2)
     assert counts["ok"] == 2 and counts["not_fetched_limit"] == 2
+
+
+def test_backfill_site_cap_spreads_a_backlog_over_runs(conn):
+    urls = [f"https://t{i}.example.com/jobs/1" for i in range(5)]   # five boards, one site
+    other = "https://jobs.other.test/1"
+    for i, u in enumerate(urls + [other]):
+        add_job(conn, f"k{i}", u)
+    f, site, _ = make_fetcher({u: httpx.Response(200, text=LONG) for u in urls + [other]})
+    caps = {"example.com": 2}
+
+    counts = fetch_jd.backfill(conn, f, ["simplify"], site_caps=caps)
+    assert counts["ok"] == 3 and counts["not_fetched_site_cap"] == 3   # 2 from the capped site, 1 from the other
+    assert sum(u in site.requests for u in urls) == 2
+
+    counts = fetch_jd.backfill(conn, f, ["simplify"], site_caps=caps)
+    assert counts["ok"] == 2 and counts["not_fetched_site_cap"] == 1   # the next two; nothing asked for twice
+    counts = fetch_jd.backfill(conn, f, ["simplify"], site_caps=caps)
+    assert counts["ok"] == 1 and "not_fetched_site_cap" not in counts
+    assert all(site.requests.count(u) == 1 for u in urls)
+
+
+def test_backfill_can_be_limited_to_one_site(conn):
+    here, there = "https://a.example.com/jobs/1", "https://jobs.other.test/1"
+    add_job(conn, "k1", here)
+    add_job(conn, "k2", there)
+    f, site, _ = make_fetcher({here: httpx.Response(200, text=LONG), there: httpx.Response(200, text=LONG)})
+    counts = fetch_jd.backfill(conn, f, ["simplify"], site="other.test")
+    assert counts == {"ok": 1}
+    assert there in site.requests and here not in site.requests
+
+
+def test_backfill_fetches_lower_priority_numbers_first_within_a_site(conn):
+    urls = {t: f"https://t{i}.example.com/jobs/1" for i, t in enumerate(
+        ["Machine Learning Intern", "Software Engineer Intern", "Data Engineer Intern"])}
+    for i, (title, u) in enumerate(urls.items()):
+        add_job(conn, f"k{i}", u, title=title)
+    f, site, _ = make_fetcher({u: httpx.Response(200, text=LONG) for u in urls.values()})
+    rank = {"Data Engineer Intern": 0, "Software Engineer Intern": 1, "Machine Learning Intern": 2}
+    fetch_jd.backfill(conn, f, ["simplify"], site_caps={"example.com": 2},
+                      priority=lambda row: rank[row["title"]])
+    asked = [u for u in site.requests if not u.endswith("/robots.txt")]
+    assert asked == [urls["Data Engineer Intern"], urls["Software Engineer Intern"]]
+
+
+def test_fetch_priority_puts_families_without_a_table_first(conn):
+    """Data engineering has 19 postings with text (no table yet), ML/AI has 209."""
+    conn.executemany(
+        "INSERT INTO role_family_counts (role_family, n_postings, n_companies, computed_at) VALUES (?,?,?,?)",
+        [("data_engineering", 19, 18, "x"), ("ml_ai", 209, 114, "x")])
+    priority = hunt.fetch_priority(conn)
+    assert priority({"title": "Data Engineer Intern"}) == 0        # target family under 30
+    assert priority({"title": "Software Engineer Intern"}) == 1    # generic: the LLM fallback may place it
+    assert priority({"title": "Machine Learning Intern"}) == 2     # already has a table
+    assert priority({"title": "Hardware Engineer Intern"}) == 2    # not one of the ten families
 
 
 def test_stub_from_a_later_scrape_does_not_wipe_fetched_text(conn):

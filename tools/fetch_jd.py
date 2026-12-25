@@ -50,12 +50,18 @@ MIN_CHARS = 600        # shorter than this is not a job description
 MAX_CHARS = 20000      # stored text is cut here; real postings are far shorter
 MAX_REDIRECTS = 5
 PER_SITE_DELAY_S = 2.0
-# Sites that have told us the default is too fast. Workday answered 429 at one request
-# every 2 seconds on 2026-12-25, and again 8 minutes later, so it starts much slower.
-# It answered 429 at this pace too (third request of a run, same day), so this value is
-# not known to be slow enough; the two-429 stop rule is what keeps the fetcher polite.
-SITE_DELAYS_S = {"myworkdayjobs.com": 10.0}
-MAX_DELAY_S = 60.0
+# Sites that have told us the default is too fast. On 2026-12-25 Workday answered 429 at
+# one request every 2 seconds, and again at one every 10 seconds (the third request of a
+# run), so it gets one request a minute. A posting on a company board not seen yet in the
+# run costs two requests: its robots.txt, then the posting.
+SITE_DELAYS_S = {"myworkdayjobs.com": 60.0}
+# The most postings to ask one site for in a single run. The cache means each URL is only
+# ever fetched once, so a small budget per run still works through a backlog over many
+# runs. At one request a minute Workday answered 11 requests and refused the 12th and
+# 13th (2026-12-25), so a run asks for 5 postings, at most 10 requests, and should
+# normally end without being refused at all.
+SITE_RUN_CAPS = {"myworkdayjobs.com": 5}
+MAX_DELAY_S = 300.0
 SITE_BLOCK_LIMIT = 3        # refusals in a row before the rest of a site is skipped this run
 SITE_RATE_LIMIT_STOP = 2    # 429s from one site before the rest of it waits for a later run
 RATE_LIMIT_WAIT_S = 60.0    # pause after a 429 when the server names no Retry-After
@@ -465,12 +471,16 @@ def fetch(url: str) -> str:
 # ----- backfill: every stub row in the database -----
 
 
-def _round_robin(rows: Iterable[Any]) -> list[Any]:
+def _round_robin(rows: Iterable[Any], priority: Callable[[Any], int] | None = None) -> list[Any]:
     """Order rows so consecutive requests go to different sites where possible; the
-    per-site delay then rarely has to sleep."""
+    per-site delay then rarely has to sleep. Within one site, rows with a lower
+    `priority` number come first, which matters when the site has a per-run cap."""
     by_site: dict[str, list[Any]] = {}
     for r in rows:
         by_site.setdefault(site_of(r["application_url"]), []).append(r)
+    if priority is not None:
+        for q in by_site.values():
+            q.sort(key=priority)        # stable: equal priorities keep their order
     out: list[Any] = []
     queues = sorted(by_site.values(), key=len, reverse=True)
     while queues:
@@ -488,16 +498,23 @@ def _apply_text(conn, job_id: int, stub: str, text: str) -> None:
 
 
 def backfill(conn, fetcher: Fetcher, sources: Iterable[str], *, limit: int | None = None,
-             retry: Iterable[str] = (), progress: Callable[[str], None] | None = None) -> Counter:
+             retry: Iterable[str] = (), progress: Callable[[str], None] | None = None,
+             site: str | None = None, site_caps: dict[str, int] | None = None,
+             priority: Callable[[Any], int] | None = None) -> Counter:
     """Fetch text for every stored list row that is still a stub.
 
     Each URL is requested once, ever: jd_fetches remembers the outcome, so a second run
     only fetches postings that are new since the first. `retry` names statuses to try
     again (for example "error"); "blocked" and "robots" are never retried, and
     "rate_limited" always is, because a 429 says "later", not "no".
-    `limit` caps the number of network fetches. Returns counts by outcome.
+    `limit` caps the number of network fetches. `site` restricts the run to one site
+    (for example "myworkdayjobs.com"). `site_caps` is the most postings to ask each
+    site for in this run (default SITE_RUN_CAPS), and `priority` decides which of a
+    site's postings go first when a cap or a limit means not all of them will be fetched.
+    Returns counts by outcome.
     """
     sources = list(sources)
+    site_caps = SITE_RUN_CAPS if site_caps is None else site_caps
     retry = (set(retry) - {BLOCKED, ROBOTS}) | {RATE_LIMITED}
     marks = ",".join("?" * len(sources))
     rows = conn.execute(
@@ -509,8 +526,11 @@ def backfill(conn, fetcher: Fetcher, sources: Iterable[str], *, limit: int | Non
     counts: Counter = Counter()
     refused_in_a_row: Counter = Counter()
     rate_limits: Counter = Counter()
+    fetched_from: Counter = Counter()
     fetched = 0
-    for row in _round_robin(rows):
+    if site is not None:
+        rows = [r for r in rows if site_of(r["application_url"]) == site]
+    for row in _round_robin(rows, priority):
         url = row["application_url"]
         site = site_of(url)
         cached = conn.execute("SELECT status, text FROM jd_fetches WHERE url=?", (url,)).fetchone()
@@ -528,8 +548,12 @@ def backfill(conn, fetcher: Fetcher, sources: Iterable[str], *, limit: int | Non
         if limit is not None and fetched >= limit:
             counts["not_fetched_limit"] += 1
             continue
+        if fetched_from[site] >= site_caps.get(site, float("inf")):
+            counts["not_fetched_site_cap"] += 1
+            continue
         res = fetcher.fetch(url, title=row["title"])
         fetched += 1
+        fetched_from[site] += 1
         counts[res.status] += 1
         if res.status == RATE_LIMITED:
             rate_limits[site] += 1

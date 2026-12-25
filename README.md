@@ -12,7 +12,7 @@ ML, ...), paste your resume, and see
 This repo has the data side so far: the postings pipeline, and the analysis that turns
 postings into "what does this role ask for". The resume analysis is in progress.
 
-`Python` · `SQLite` · `httpx` · `Playwright` · `pytest` (346 tests)
+`Python` · `SQLite` · `httpx` · `Playwright` · `pytest` (352 tests)
 
 How the pieces fit together, the data model and the reasons behind the design are in
 [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -33,8 +33,8 @@ How the pieces fit together, the data model and the reasons behind the design ar
 | Measure | `eval/` | A labelling script for hand-labelling a random sample of postings, and a command that prints the classifier's accuracy against those labels. |
 
 A full run on 2026-12-25 read about 28,900 postings from the seven sources and kept the
-3,444 that are technical internships. 1,076 of those have their posting text so far, which
-comes to 901 distinct roles at 347 companies.
+3,444 that are technical internships. 1,087 of those have their posting text so far, which
+comes to 907 distinct roles at 348 companies.
 
 ### What the data says so far
 
@@ -52,7 +52,7 @@ ML / AI (N = 209 postings with text, from 114 companies)
   AI agents                       36% ( 76)        11% ( 22)
   Deep Learning                   32% ( 66)        15% ( 31)
 
-Backend (N = 7 postings with text, from 7 companies)
+Backend (N = 8 postings with text, from 7 companies)
   not enough data: need at least 30 postings
 ```
 
@@ -70,6 +70,7 @@ python -m venv .venv
 .venv/bin/python -m tools.hunt discover            # scrape -> SQLite -> .tmp/hunt/open_<time>.json
 .venv/bin/python -m tools.hunt refilter            # re-run the filter after editing config/hunt.yaml
 .venv/bin/python -m tools.hunt fetch-text          # fetch posting text for GitHub-list rows (slow on purpose)
+.venv/bin/python -m tools.hunt fetch-text --site myworkdayjobs.com   # one site only
 .venv/bin/python -m tools.hunt analyze             # role families, skills, and the per-family skill table
 .venv/bin/python -m tools.skill_stats --family ml_ai --top 20
 .venv/bin/python -m eval.label_role_family         # hand-label postings to measure the classifier

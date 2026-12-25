@@ -15,8 +15,8 @@ and ARCHITECTURE.md.
 - Be polite to sources: public endpoints only, a delay between requests, and never work
   around a site that blocks automated requests.
 - `tools/fetch_jd.py` holds the politeness rules: once per URL (cached in `jd_fetches`), a
-  delay per site, robots.txt, `blocked` and `robots` are never retried, 429 backs off. Don't
-  loosen them.
+  delay per site, robots.txt, `blocked` and `robots` are never retried, 429 backs off, and
+  a slow site gets a per-run cap (`SITE_RUN_CAPS`). Don't loosen them.
 - Role-family rules live in `config/role_families.yaml` (order matters) and the skill
   vocabulary in `config/keywords.yaml`. Change a pattern there, then add the title or posting
   line that motivated it to `tests/test_role_family.py` or `tests/test_skills.py`.

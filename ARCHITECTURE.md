@@ -62,6 +62,7 @@ The same thing as commands:
 ```bash
 python -m tools.hunt discover        # collect, normalize, filter, store, dedupe
 python -m tools.hunt fetch-text      # real text for list stubs, then re-run the filter
+                                     #   --site myworkdayjobs.com --limit 10: one site, a few postings
 python -m tools.hunt analyze         # role family + skills + the per-family table
 python -m eval.label_role_family     # hand-label a random sample of postings
 python -m eval.role_family           # classifier accuracy against those labels
@@ -187,7 +188,12 @@ company's Workday board is a subdomain of one service that counts requests acros
 them). robots.txt is checked on every hop of a redirect and its Crawl-delay obeyed. A 401/403 or bot-check page is
 final and is never retried another way. A 429 makes the fetcher wait as long as the server
 asks, halve its pace for that site, and stop asking that site after a second 429 until a
-later run. Headless Chromium is opt-in and used only when a page loaded normally and its
+later run. A site that has shown it needs more room gets its own starting delay and a cap
+on postings per run (Workday: one request a minute, 5 postings a run). Because every URL
+is fetched only once, a small budget per run still works through a backlog over several
+days. When a cap means only some of a site's postings can be fetched, `hunt.fetch_priority`
+puts postings from role families that have no skill table yet first, then generic software
+titles, then the rest. Headless Chromium is opt-in and used only when a page loaded normally and its
 text is built by JavaScript.
 
 **Idempotent steps.** `dedupe`, `classify_all`, `extract_all` and `compute` each replace
@@ -224,9 +230,10 @@ tests use small hand-written postings, and the awkward cases are real posting li
 - Pages that need JavaScript, disallow crawlers, or sit behind a bot check are not fetched,
   so employers on those systems are under-represented.
 - Workday postings mostly have no text. Workday answered 429 at one request every 2 seconds
-  and again at one every 10 seconds, and the fetcher stops a site after two 429s in a run.
-  On 2026-12-25 that left about 580 postings at about 240 employers without text, so large
-  employers that use Workday count for less in the tables than they should.
+  and at one every 10 seconds; at one a minute it answered 11 requests and then refused.
+  The fetcher now asks it for 5 postings a run, short role families first, so the backlog
+  (about 575 postings at about 240 employers on 2026-12-25) shrinks slowly if at all, and
+  large employers that use Workday count for less in the tables than they should.
 - Without the LLM fallback, roles with generic titles stay in `general_swe`, which keeps
   full-stack, backend, frontend and mobile small.
 

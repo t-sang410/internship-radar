@@ -4,7 +4,7 @@ CLI:
   python -m tools.hunt discover                 # every source -> SQLite -> .tmp/hunt/open_*.json
   python -m tools.hunt discover --sources greenhouse,simplify,vansh,negarprh,europe --dry-run
   python -m tools.hunt refilter                 # re-run the hard filter on stored rows (after editing config/hunt.yaml)
-  python -m tools.hunt fetch-text [--limit N]   # fetch the posting text for GitHub-list stubs, then refilter
+  python -m tools.hunt fetch-text [--limit N] [--site S]   # fetch the posting text for GitHub-list stubs, then refilter
   python -m tools.hunt analyze [--llm]          # role family + skills for every posting, then the demand table
 
 Statuses (jobs.status) are described in tools/db.py: open, filtered, duplicate.
@@ -272,7 +272,24 @@ def refilter() -> dict:
     return dict(counts)
 
 
-def fetch_text(*, limit: int | None = None, use_browser: bool = False, retry: tuple[str, ...] = ()) -> dict:
+def fetch_priority(conn):
+    """Which stubs to fetch first on a site that only allows a few requests per run:
+    0 for a posting whose title puts it in a target family that has no skill table yet,
+    1 for a generic software title (the ones the LLM fallback can move into those
+    families), 2 for everything else."""
+    from tools import role_family, skill_stats
+    cfg = role_family.load_config()
+    have = skill_stats.family_counts(conn)
+    short = {f for f in role_family.target_families() if have.get(f, 0) < skill_stats.MIN_POSTINGS}
+
+    def priority(row) -> int:
+        family = role_family.classify_title(row["title"], cfg).family
+        return 0 if family in short else 1 if family == role_family.GENERAL else 2
+    return priority
+
+
+def fetch_text(*, limit: int | None = None, use_browser: bool = False, retry: tuple[str, ...] = (),
+               site: str | None = None) -> dict:
     """Fetch the real posting text for GitHub-list stubs (tools/fetch_jd.py), then re-run
     the filter: a posting's own text can carry a citizenship line the stub never had."""
     from tools import fetch_jd
@@ -280,7 +297,8 @@ def fetch_text(*, limit: int | None = None, use_browser: bool = False, retry: tu
     conn = db.connect()
     fetcher = fetch_jd.Fetcher(use_browser=use_browser)
     try:
-        counts = fetch_jd.backfill(conn, fetcher, LIST_SOURCES, limit=limit, retry=retry,
+        counts = fetch_jd.backfill(conn, fetcher, LIST_SOURCES, limit=limit, retry=retry, site=site,
+                                   priority=fetch_priority(conn),
                                    progress=lambda msg: log.info("fetch-text: %s", msg))
     finally:
         fetcher.close()
@@ -324,6 +342,7 @@ def main(argv: list[str] | None = None) -> int:
     f.add_argument("--limit", type=int, help="at most this many network fetches")
     f.add_argument("--browser", action="store_true", help="render JavaScript-only pages in headless Chromium")
     f.add_argument("--retry", default="", help="comma-separated cached statuses to try again, e.g. error,thin")
+    f.add_argument("--site", help="only this site, e.g. myworkdayjobs.com")
     an = sub.add_parser("analyze", help="role families, skills and the per-family demand table")
     an.add_argument("--llm", action="store_true",
                     help="ask Claude Haiku about generic titles (costs API credits; answers are cached)")
@@ -337,7 +356,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "discover":
         result = discover([s.strip() for s in args.sources.split(",") if s.strip()], dry_run=args.dry_run)
     elif args.cmd == "fetch-text":
-        result = fetch_text(limit=args.limit, use_browser=args.browser,
+        result = fetch_text(limit=args.limit, use_browser=args.browser, site=args.site,
                             retry=tuple(x.strip() for x in args.retry.split(",") if x.strip()))
     else:
         result = refilter()
