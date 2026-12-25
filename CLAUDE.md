@@ -23,6 +23,8 @@ and ARCHITECTURE.md.
 - `classify_all`, `extract_all` and `skill_stats.compute` must stay repeatable like dedupe.
 - Schema changes go in `db.MIGRATIONS` as a new version; never edit a released migration.
 - Keep ARCHITECTURE.md current when modules, tables or design choices change.
+- `USER_AGENT` in `tools/scrapers/ats_common.py` and the set of sources (including the
+  vanshb03 list, whose rows never get text) are the owner's decisions: ask before changing them.
 - The LLM fallback (`analyze --llm`) spends API credits: never run it without being asked.
   A plain `analyze` reuses its cached answers (`llm_family_cache`) and sends nothing.
 - `.tmp/` is git-ignored. It holds fetched posting text that takes hours to collect politely,
