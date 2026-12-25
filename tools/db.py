@@ -14,6 +14,7 @@ Tables added in schema version 2 (the skill-demand side):
   role_skill_stats  per role family: how many postings mention each skill
   role_family_counts  per role family: how many postings with text there are (the N)
   llm_family_cache  answers from the optional LLM fallback, keyed by jd_hash
+Version 3 adds role_family_counts.n_llm: how many of those postings the LLM fallback placed.
 """
 
 from __future__ import annotations
@@ -27,7 +28,7 @@ from typing import Any
 
 DB_PATH = Path(__file__).resolve().parent.parent / ".tmp" / "jobs.db"
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS schema_version (
@@ -156,6 +157,11 @@ CREATE TABLE IF NOT EXISTS llm_family_cache (
     role_family TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+""",
+    # How many of a family's postings were put there by the LLM fallback, so the printed
+    # table can say how much it depends on a step that title rules did not decide.
+    3: """
+ALTER TABLE role_family_counts ADD COLUMN n_llm INTEGER NOT NULL DEFAULT 0;
 """,
 }
 

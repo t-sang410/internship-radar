@@ -31,7 +31,7 @@ ALL = "all"    # a pseudo-family: every posting with text
 def population(conn) -> list[dict]:
     """One representative row per (company, cleaned title) among postings with real text."""
     rows = conn.execute(
-        """SELECT j.id, j.company, j.title, length(j.jd_text) AS chars, f.role_family
+        """SELECT j.id, j.company, j.title, length(j.jd_text) AS chars, f.role_family, f.family_method
            FROM jobs j LEFT JOIN posting_facts f ON f.job_id = j.id
            WHERE length(COALESCE(j.jd_text,'')) >= ?""",
         (db.STUB_JD_CHARS,),
@@ -51,6 +51,11 @@ def compute(conn) -> dict[str, int]:
     family_of = {r["id"]: r["role_family"] or role_family.OTHER for r in pop}
     n: Counter = Counter(family_of.values())
     n[ALL] = len(pop)
+    by_llm: Counter = Counter()          # postings the LLM fallback placed, per family
+    for r in pop:
+        if r["family_method"] == "llm":
+            by_llm[family_of[r["id"]]] += 1
+            by_llm[ALL] += 1
     companies: dict[str, set] = defaultdict(set)
     for r in pop:
         name = hunt_filter.norm_company(r["company"])
@@ -76,8 +81,9 @@ def compute(conn) -> dict[str, int]:
     )
     conn.execute("DELETE FROM role_family_counts")
     conn.executemany(
-        "INSERT INTO role_family_counts (role_family, n_postings, n_companies, computed_at) VALUES (?,?,?,?)",
-        [(fam, count, len(companies[fam]), now) for fam, count in n.items()])
+        """INSERT INTO role_family_counts (role_family, n_postings, n_companies, n_llm, computed_at)
+           VALUES (?,?,?,?,?)""",
+        [(fam, count, len(companies[fam]), by_llm[fam], now) for fam, count in n.items()])
     conn.commit()
     return dict(n)
 
@@ -90,6 +96,12 @@ def family_counts(conn) -> dict[str, int]:
 def company_counts(conn) -> dict[str, int]:
     return {r["role_family"]: r["n_companies"]
             for r in conn.execute("SELECT role_family, n_companies FROM role_family_counts")}
+
+
+def llm_counts(conn) -> dict[str, int]:
+    """Per family, how many of its postings were placed by the LLM fallback."""
+    return {r["role_family"]: r["n_llm"]
+            for r in conn.execute("SELECT role_family, n_llm FROM role_family_counts")}
 
 
 def top_skills(conn, family: str, *, top: int = 15, include_domain: bool = False) -> list[dict]:
@@ -108,7 +120,10 @@ def format_family(conn, family: str, *, top: int = 15, include_domain: bool = Fa
     names = {**role_family.families(), ALL: "All postings"}
     n = family_counts(conn).get(family, 0)
     k = company_counts(conn).get(family, 0)
-    title = f"{names.get(family, family)} (N = {n} postings with text, from {k} companies)"
+    placed = llm_counts(conn).get(family, 0)
+    # Shown so a table that leans on the LLM step says so itself.
+    by_llm = f"; {placed} placed by the LLM step" if placed and family != ALL else ""
+    title = f"{names.get(family, family)} (N = {n} postings with text, from {k} companies{by_llm})"
     if n < min_postings:
         return f"{title}\n  not enough data: need at least {min_postings} postings\n"
     lines = [title, f"  {'skill':<28}{'mentioned':>12}{'in requirements':>18}"]

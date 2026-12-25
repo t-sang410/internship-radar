@@ -86,6 +86,26 @@ def test_small_families_say_not_enough_data(conn):
     assert "Python" in shown and "100% (  3)" in shown
 
 
+def test_table_header_says_how_many_postings_the_llm_placed(conn):
+    """20 of the first 31 real full-stack postings were placed by the LLM fallback, and the
+    printed table did not say so."""
+    add(conn, "A", "Full Stack Developer Intern", "Requirements\nReact" + PAD)
+    add(conn, "B", "Software Engineer Intern", "You will build our web app in React and Node." + PAD)
+    add(conn, "C", "Software Engineer Intern", "You will work across our product teams." + PAD)
+    answers = {"B": "full_stack", "C": None}                       # the fallback places B only
+    role_family.classify_all(conn, fallback=lambda title, jd: answers["B" if "web app" in jd else "C"])
+    skills.extract_all(conn)
+    n = skill_stats.compute(conn)
+    assert n["full_stack"] == 2 and skill_stats.llm_counts(conn)["full_stack"] == 1
+    assert skill_stats.llm_counts(conn)[skill_stats.ALL] == 1
+
+    header = skill_stats.format_family(conn, "full_stack", min_postings=1).splitlines()[0]
+    assert header == "Full-stack (N = 2 postings with text, from 2 companies; 1 placed by the LLM step)"
+    # A family the LLM did not touch keeps the plain header.
+    plain = skill_stats.format_family(conn, "general_swe", min_postings=1).splitlines()[0]
+    assert plain.endswith("from 1 companies)")
+
+
 def test_report_lists_every_family_and_rebuild_is_stable(conn):
     for i in range(2):
         add(conn, f"Co{i}", "Data Engineer Intern", "Requirements\nSQL and Airflow" + PAD)

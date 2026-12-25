@@ -12,7 +12,7 @@ ML, ...), paste your resume, and see
 This repo has the data side so far: the postings pipeline, and the analysis that turns
 postings into "what does this role ask for". The resume analysis is in progress.
 
-`Python` · `SQLite` · `httpx` · `Playwright` · `pytest` (356 tests)
+`Python` · `SQLite` · `httpx` · `Playwright` · `pytest` (358 tests)
 
 How the pieces fit together, the data model and the reasons behind the design are in
 [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -43,10 +43,10 @@ embedded, data engineering and full-stack). The rest print "not enough data"; ba
 and DevOps/cloud (22) are the closest to the 30 needed. Generic titles like "Software
 Engineer Intern" have been sorted by their posting text with the optional LLM step. Those
 answers have not been checked against hand labels yet, and the full-stack table leans on
-them: 20 of its 31 postings were placed by the LLM.
+them: 20 of its 31 postings were placed by the LLM. Each table's header shows that count.
 
 ```
-ML / AI (N = 261 postings with text, from 139 companies)
+ML / AI (N = 261 postings with text, from 139 companies; 20 placed by the LLM step)
   skill                          mentioned   in requirements
   Python                          72% (188)        44% (116)
   Machine Learning                68% (177)        36% ( 95)
@@ -55,7 +55,7 @@ ML / AI (N = 261 postings with text, from 139 companies)
   PyTorch                         36% ( 95)        21% ( 55)
   Deep Learning                   27% ( 71)        14% ( 36)
 
-Backend (N = 27 postings with text, from 21 companies)
+Backend (N = 27 postings with text, from 21 companies; 19 placed by the LLM step)
   not enough data: need at least 30 postings
 ```
 

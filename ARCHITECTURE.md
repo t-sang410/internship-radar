@@ -113,7 +113,7 @@ applies each migration once, so an existing database keeps its rows when tables 
 | `posting_facts` | posting | `role_family`, `family_method` (`title_rule` / `llm` / `default`), `family_rule`, `jd_hash` |
 | `posting_skills` | posting × skill | `section` (`required` / `nice` / `other`, the strongest seen), `mentions` |
 | `role_skill_stats` | family × skill | `n_postings`, `n_mentioned`, `n_required`, `pct` |
-| `role_family_counts` | family | `n_postings`, `n_companies` |
+| `role_family_counts` | family | `n_postings`, `n_companies`, `n_llm` (postings the LLM fallback placed; added in schema version 3) |
 | `llm_family_cache` | distinct posting text sent to the LLM | `jd_hash` (primary key), `model`, `role_family` |
 
 **Posting status** (`jobs.status`):
@@ -247,7 +247,7 @@ tests use small hand-written postings, and the awkward cases are real posting li
   2026-12-26, 187 moved out of `general_swe`), those families are larger, but its answers
   have not been measured against hand labels yet, and some tables depend on them heavily:
   20 of the 31 full-stack postings and 19 of the 27 backend postings were placed by it.
-  The table does not yet show how many of its postings came from the LLM.
+  Each table's header says how many of its postings the LLM placed.
 
 ## Not built yet
 

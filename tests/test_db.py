@@ -52,6 +52,20 @@ class TestMigrate:
             assert c.execute("SELECT company FROM jobs").fetchall() == [("Acme",)]
             c.execute("SELECT * FROM posting_skills")   # exists
 
+    def test_version_2_database_gains_the_llm_count_column(self, tmp_path):
+        """Version 2 was pushed, so the new column arrives as its own migration."""
+        p = tmp_path / "jobs.db"
+        with sqlite3.connect(p) as c:
+            c.executescript(db.SCHEMA)
+            c.executescript(db.MIGRATIONS[2])
+            c.execute("INSERT INTO schema_version(version) VALUES (2)")
+            c.execute("INSERT INTO role_family_counts (role_family, n_postings, n_companies, computed_at) "
+                      "VALUES ('ml_ai', 5, 4, 'x')")
+        db.migrate(p)
+        with sqlite3.connect(p) as c:
+            assert c.execute("SELECT version FROM schema_version").fetchall() == [(db.SCHEMA_VERSION,)]
+            assert c.execute("SELECT n_postings, n_llm FROM role_family_counts").fetchall() == [(5, 0)]
+
     def test_newer_database_is_refused(self, tmp_path):
         p = tmp_path / "jobs.db"
         db.migrate(p)
