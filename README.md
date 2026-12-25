@@ -9,10 +9,11 @@ ML, ...), paste your resume, and see
   only list under coursework shows up as a big gap
 - what to work on next: certificates and project ideas aimed at your biggest gaps
 
-This repo has the data side so far: the postings pipeline, and the analysis that turns
-postings into "what does this role ask for". The resume analysis is in progress.
+This repo has two parts so far: the postings pipeline with the analysis that turns
+postings into "what does this role ask for", and a resume reader that scores how strongly
+a resume backs up each skill. Matching the two is next.
 
-`Python` · `SQLite` · `httpx` · `Playwright` · `pytest` (358 tests)
+`Python` · `SQLite` · `httpx` · `Playwright` · `pytest` (412 tests)
 
 How the pieces fit together, the data model and the reasons behind the design are in
 [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -30,7 +31,8 @@ How the pieces fit together, the data model and the reasons behind the design ar
 | Role family | `tools/role_family.py`, `config/role_families.yaml` | Sorts each posting into one of ten role families (full-stack, backend, frontend, mobile, data science, ML/AI, data engineering, QA/test, DevOps/cloud, embedded) by ordered title rules. Generic titles go to a "general" bucket instead of being guessed. |
 | Skills | `tools/skills.py`, `config/keywords.yaml` | Finds the skills each posting mentions and whether they sit under requirements or nice-to-haves. Short names like Go, R and C only count next to other languages. |
 | Skill demand | `tools/skill_stats.py` | For each role family, the share of postings that mention each skill, with the number of postings behind it. Families with fewer than 30 postings say "not enough data". |
-| Measure | `eval/` | A labelling script for hand-labelling a random sample of postings, and a command that prints the classifier's accuracy against those labels. |
+| Read a resume | `tools/resume.py`, `config/scoring.yaml` | Splits a resume (plain text) into sections and into separate jobs and projects, finds skills with the same vocabulary the postings use, and gives each skill an evidence score from 0 to 1: used at a job 1.0, in a project 0.6, coursework 0.3, only in a skills list 0.2, plus 0.15 for each further job or project. The resume is handled in memory and never stored or logged. |
+| Measure | `eval/` | A labelling script for hand-labelling a random sample of postings, and a command that prints the classifier's accuracy against those labels. For resumes, a command that prints section accuracy and skill precision and recall against hand-labelled resumes. |
 
 A full run on 2026-12-25 read about 28,900 postings from the seven sources and kept the
 3,444 that are technical internships. 1,339 of those have their posting text so far, which
@@ -79,6 +81,8 @@ python -m venv .venv
 .venv/bin/python -m tools.skill_stats --family ml_ai --top 20
 .venv/bin/python -m eval.label_role_family         # hand-label postings to measure the classifier
 .venv/bin/python -m eval.role_family               # print classifier accuracy
+.venv/bin/python -m tools.resume my_resume.txt     # sections, skills and evidence scores for one resume
+.venv/bin/python -m eval.resume                    # resume reader vs hand-labelled resumes (eval/resumes/, private)
 .venv/bin/python -m pytest -q
 ```
 
@@ -95,6 +99,7 @@ answers are saved, so a later plain `analyze` reuses them and sends nothing.
 | `config/hunt.yaml` | The filter: internship title patterns, eligibility and sponsorship phrases, and which company tiers count in each region. |
 | `config/role_families.yaml` | The role families and the ordered title rules that assign them. |
 | `config/keywords.yaml` | The skill vocabulary: aliases, case rules, and the context rules for short names. |
+| `config/scoring.yaml` | How much a skill counts by where it appears on a resume. |
 
 ## How the filter decides
 
@@ -132,8 +137,10 @@ tools/
   llm_family.py    optional LLM fallback for generic titles (cached, capped)
   skills.py        skills per posting, required vs nice-to-have
   skill_stats.py   per-family skill demand table
-eval/              hand-labelling script and classifier accuracy
-config/            companies, filter rules, role families, skill vocabulary
+  resume.py        read a resume: sections, jobs and projects, evidence score per skill
+  llm_sections.py  optional LLM fallback for resumes with no recognisable headings
+eval/              hand-labelling script, classifier accuracy, resume-reader accuracy
+config/            companies, filter rules, role families, skill vocabulary, evidence weights
 tests/             pytest; recorded API fixtures in tools/scrapers/fixtures/, others in tests/fixtures/
 ```
 

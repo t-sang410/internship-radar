@@ -3,8 +3,8 @@
 Internship Radar is a tool for students: pick a role, paste a resume, and see eligible
 internships with fit scores, the skills that role asks for most, and the resume's strengths
 and gaps. This repo currently holds the postings pipeline (collect, filter, dedupe) and the
-skill-demand analysis (fetch text, role family, skills, per-family table); see README.md
-and ARCHITECTURE.md.
+skill-demand analysis (fetch text, role family, skills, per-family table), and the resume
+reader (sections, evidence score per skill); see README.md and ARCHITECTURE.md.
 
 - Run the tests with `python -m pytest -q` before and after a change. Scrapers are tested
   against recorded fixtures in `tools/scrapers/fixtures/`; never hit live APIs in tests.
@@ -27,5 +27,10 @@ and ARCHITECTURE.md.
   vanshb03 list, whose rows never get text) are the owner's decisions: ask before changing them.
 - The LLM fallback (`analyze --llm`) spends API credits: never run it without being asked.
   A plain `analyze` reuses its cached answers (`llm_family_cache`) and sends nothing.
+- Resumes are personal data. `tools/resume.py` and `tools/llm_sections.py` must not log,
+  write, cache or store resume text (a test checks this). Real resumes for evaluation go
+  only in `eval/resumes/`, which is git-ignored; test fixtures are made-up people.
+- The evidence weights live in `config/scoring.yaml`. `tools/resume.py --llm` sends resume
+  text to the API: never run it without being asked.
 - `.tmp/` is git-ignored. It holds fetched posting text that takes hours to collect politely,
   so don't delete `.tmp/jobs.db` casually. `notes/` is private and git-ignored.

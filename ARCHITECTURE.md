@@ -10,7 +10,7 @@ A student picks a target role and pastes a resume. The tool shows the internship
 are eligible for, the skills that role's postings ask for most, and where the resume is
 strong or thin against that demand.
 
-Everything rests on posting data, and that is what this repository holds so far:
+The repository holds two sides so far. The posting side:
 
 1. **Collect** internship postings from public job boards and curated GitHub lists.
 2. **Filter** them for eligibility (stored with a reason) and **merge** duplicates.
@@ -18,6 +18,16 @@ Everything rests on posting data, and that is what this repository holds so far:
 4. **Classify** each posting into a role family.
 5. **Extract** the skills each posting mentions, and whether they are required or nice to have.
 6. **Count**, per role family, the share of postings that mention each skill.
+
+And the resume side, which reads a resume given as text and keeps nothing:
+
+7. **Split** the resume into sections (experience, projects, education, skills and so on)
+   and into separate jobs and projects.
+8. **Score** the evidence for each skill, from 0 to 1, by where it appears and in how many
+   jobs and projects.
+
+The two sides share one skill vocabulary, so a posting's "Python" and a resume's "Python"
+are the same thing. Matching them (fit scores, strengths and gaps) is not built yet.
 
 ## Data flow
 
@@ -55,6 +65,13 @@ flowchart TD
 
     PF --> EV[eval/role_family.py<br/>accuracy vs hand labels]
     LAB[eval/label_role_family.py<br/>hand labels CSV] --> EV
+
+    KW[config/keywords.yaml<br/>one skill vocabulary] --> SK
+    KW --> RES
+    CV[A resume as text<br/>in memory only, never stored] --> RES[resume.py<br/>sections, then jobs and projects]
+    RES -.->|no headings recognised,<br/>optional| LSEC[llm_sections.py<br/>returns section boundaries only]
+    RES --> EVID[evidence per skill, 0 to 1<br/>weights in config/scoring.yaml]
+    RES --> EVR[eval/resume.py<br/>section accuracy,<br/>skill precision and recall]
 ```
 
 The same thing as commands:
@@ -66,6 +83,9 @@ python -m tools.hunt fetch-text      # real text for list stubs, then re-run the
 python -m tools.hunt analyze         # role family + skills + the per-family table
 python -m eval.label_role_family     # hand-label a random sample of postings
 python -m eval.role_family           # classifier accuracy against those labels
+
+python -m tools.resume my_resume.txt # sections, skills and evidence scores for one resume
+python -m eval.resume                # the resume reader against hand-labelled resumes
 ```
 
 ## Modules
@@ -88,6 +108,10 @@ python -m eval.role_family           # classifier accuracy against those labels
 | `eval/label_role_family.py` | Interactive hand-labelling of a random sample | you | `skill_stats.population`, `skills`, `role_family` |
 | `eval/role_family.py` | Accuracy, per-family precision and recall, common mix-ups | you | `eval/labels.py`, `role_family`, `db` |
 
+| `tools/resume.py` | Read one resume (text): section headings, jobs and projects, skills per section, an evidence score per skill. Stores nothing | you, `eval/resume.py` | `skills` (vocabulary and matcher), `config/scoring.yaml` |
+| `tools/llm_sections.py` | Optional fallback for resumes with no recognisable headings: asks Claude Haiku where sections start. Contact details are masked first; nothing is cached | `resume.py --llm` | `resume` (section ids), the `anthropic` package |
+| `eval/resume.py` | Section accuracy and skill precision/recall against hand-labelled resumes; writes an empty labels template | you | `resume`, `skills` |
+
 `tools/hunt.py` imports the analysis modules inside its functions, so `skills.py` and
 `skill_stats.py` can import `hunt` for the dedupe key without an import cycle.
 
@@ -99,6 +123,7 @@ Configuration is data, not code:
 | `config/hunt.yaml` | Every pattern the eligibility filter uses |
 | `config/role_families.yaml` | The families and the ordered title rules |
 | `config/keywords.yaml` | The skill vocabulary: aliases, case rules, context rules, which terms are too broad to count |
+| `config/scoring.yaml` | The evidence weights: how much a skill counts by where it appears on a resume |
 
 ## Data model
 
@@ -213,6 +238,27 @@ schema version, which is the same shape they will have in Postgres.
 far more often than the code that applies them, and each change should come with the
 posting sentence that motivated it as a test.
 
+**Evidence is scored by where a skill appears, not whether.** A skill named only in a
+skills list is a claim (0.2); the same skill used at an internship is a track record (1.0).
+A project counts 0.6 and coursework 0.3, and each further job or project that uses the
+skill adds 0.15, up to 1.0. The weights are judgement calls, so they live in
+`config/scoring.yaml` with their reasons and can be changed without touching code. Each
+score comes with a plain reason ("1 job, 2 projects, skills list") so it can be shown to
+the person and argued with.
+
+**The resume reader uses rules, with headings as the anchor.** A section heading is a
+short line made only of heading words, so "Work Experience" starts a section and
+"Experience building REST APIs" does not. Jobs and projects are split on their title lines,
+with wrapped bullets kept with their bullet. Rules are free, instant and explainable, and
+they keep the resume on the machine. The optional LLM step is only for resumes whose
+headings the rules do not recognise, and it is asked for boundaries only.
+
+**A resume is never stored.** `tools/resume.py` takes text and returns a result; it has no
+database access, writes no file and logs nothing, and a test fails if that changes. The
+optional LLM step masks emails, phone numbers and links before sending and does not cache.
+The only resumes on disk are the hand-labelled ones used for evaluation, in
+`eval/resumes/`, which is git-ignored.
+
 **Privacy and limits.** The database, with posting text, stays local and git-ignored;
 full posting text is never published. Only public endpoints are read, and no source that
 blocks automated requests is worked around.
@@ -224,6 +270,9 @@ The fetcher runs against a fake HTTP transport with a fake clock, so the throttl
 robots.txt handling, 429 back-off and the cache are tested without a network or a real
 delay. The LLM wrapper is tested with a fake client. Classifier, extractor and statistics
 tests use small hand-written postings, and the awkward cases are real posting lines.
+The resume reader is tested on made-up resumes (no real person's resume is in the repo),
+including one hand-labelled the way a person would label it, so the eval's own arithmetic
+is checked against labels that disagree with the tool.
 
 ## Known limits
 
@@ -246,6 +295,17 @@ tests use small hand-written postings, and the awkward cases are real posting li
   The fetcher now asks it for 5 postings a run, short role families first, so the backlog
   (about 575 postings at about 240 employers on 2026-12-25) shrinks slowly if at all, and
   large employers that use Workday count for less in the tables than they should.
+- The resume reader has not been measured on real resumes yet. `eval/resume.py` is built
+  and tested, but `eval/resumes/` is empty until resumes are hand-labelled.
+- It only finds what is written. "Trained a PyTorch model to classify camera frames" gives
+  PyTorch, and neither Machine Learning nor Computer Vision.
+- Headings must be made of known heading words; a resume with inventive headings ("Things
+  I've built") is read as one block, where every skill scores as a bare claim, unless the
+  optional LLM step is used.
+- Splitting jobs and projects relies on bullets, dates and blank lines. A resume pasted as
+  one unbroken paragraph per section counts as one job or project.
+- Three evidence weights (activities, certifications, summary lines) were not in the
+  original design and were set by analogy.
 - Without the LLM fallback, roles with generic titles stay in `general_swe`, which keeps
   full-stack, backend, frontend and mobile small. With it (388 postings read by
   2026-12-26, 187 moved out of `general_swe`), those families are larger, but its answers
@@ -255,6 +315,6 @@ tests use small hand-written postings, and the awkward cases are real posting li
 
 ## Not built yet
 
-Resume parsing and evidence scoring, fit scores and the strengths-and-gaps view, the
-certificate and project suggestions, the API, Docker, CI, the web front end, and the move
-to Postgres.
+Matching a resume against postings (fit scores, the role skill table beside the resume's
+evidence, strengths and gaps), the certificate and project suggestions, the API, Docker,
+CI, the web front end, and the move to Postgres.

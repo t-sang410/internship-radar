@@ -1,0 +1,20 @@
+Sam Rivera
+Toronto, ON | sam.rivera@example.com | 416-555-0199
+
+WHERE I'VE WORKED
+Maple Ledger — Backend Developer Co-op                              Jan 2026 – Apr 2026
+• Wrote Java services with Spring Boot for the payments team
+• Moved nightly jobs to Kubernetes
+
+THINGS I'VE BUILT
+Transit Alerts Bot | Python, Docker                                 2025
+• A Python bot that posts delays, packaged with Docker
+
+Recipe Scaler | Kotlin                                              2025
+• An Android app in Kotlin that rescales recipes
+
+WHAT I KNOW
+Java, Python, Kotlin, SQL, Docker, Kubernetes, Git
+
+SCHOOL
+Example Polytechnic, Diploma in Computer Programming                2024 – 2026

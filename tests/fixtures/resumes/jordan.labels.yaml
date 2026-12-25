@@ -1,0 +1,21 @@
+# Hand labels for jordan.txt, a made-up resume. Written by reading the resume, the way a
+# person would, so it disagrees with the tool in a few places on purpose:
+#   - "Trained a PyTorch model to classify ... camera frames" is labelled Machine Learning
+#     and Computer Vision, which the tool cannot see because neither phrase is written.
+#   - A person does not list "API" next to "REST API", or "Dashboards" for a dashboard
+#     someone else built, or "GitHub" next to "GitHub Actions".
+sections:
+  - {line: 1, section: other}
+  - {line: 4, section: education}
+  - {line: 8, section: skills}
+  - {line: 12, section: experience}
+  - {line: 22, section: projects}
+  - {line: 31, section: activities}
+  - {line: 35, section: certifications}
+skills:
+  education: [SQL, C, Algorithms, Data structures, Machine Learning]
+  skills: [Python, Java, TypeScript, SQL, C, Git, Docker, PostgreSQL, React, Node.js, Linux]
+  experience: [Python, FastAPI, REST API, PostgreSQL, pytest, PyTorch, pandas, Machine Learning, Computer Vision]
+  projects: [TypeScript, React, Node.js, GitHub Actions, Python, SQLite, SQL]
+  activities: [Git, Python]
+  certifications: [AWS, Cloud Practitioner]

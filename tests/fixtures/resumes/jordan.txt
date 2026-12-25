@@ -1,0 +1,36 @@
+Jordan Lee
+Vancouver, BC | jordan.lee@example.com | 604-555-0134 | github.com/jordanlee-example
+
+EDUCATION
+University of Example, BSc Computer Science                         Sep 2023 – May 2027
+Relevant Coursework: Data Structures, Algorithms, Databases (SQL), Operating Systems (C), Machine Learning
+
+TECHNICAL SKILLS
+Languages: Python, Java, TypeScript, SQL, C
+Tools: Git, Docker, PostgreSQL, React, Node.js, Linux
+
+EXPERIENCE
+Northwind Robotics — Software Engineering Intern                    May 2026 – Aug 2026
+• Built a REST API in Python and FastAPI that serves sensor data to the operations dashboard
+• Wrote PostgreSQL migrations and cut the slowest query from 4 s to 300 ms
+• Added pytest coverage for the ingestion service and fixed two flaky tests
+
+Example University Robotics Lab — Research Assistant                Jan 2026 – Apr 2026
+• Trained a PyTorch model to classify gripper failures from camera frames
+• Cleaned 12,000 labelled images with Python and pandas
+
+PROJECTS
+Trail Conditions Map | TypeScript, React, Node.js                   2026
+• Built a React front end and a Node.js API that shows user-reported trail conditions
+• Deployed with GitHub Actions
+
+Course Planner | Python, SQLite                                     2025
+• Wrote a Python scheduler that finds timetables with no conflicts
+• Stored courses in SQLite and wrote the queries in SQL
+
+LEADERSHIP & ACTIVITIES
+Example Coding Club — Workshop Lead                                 Sep 2025 – Present
+• Ran weekly Git and Python workshops for first-year students
+
+CERTIFICATIONS
+AWS Certified Cloud Practitioner (2026)

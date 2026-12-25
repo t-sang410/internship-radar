@@ -25,3 +25,6 @@ venv/
 
 # Private notes (interview prep, never published)
 notes/
+
+# Real resumes used to measure the resume reader (personal data, never published)
+eval/resumes/

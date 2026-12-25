@@ -1,0 +1,29 @@
+# How strongly a resume backs up a skill, from 0 to 1. tools/resume.py reads this.
+#
+# A skill's evidence score = the base for the best place it appears
+#                          + `extra_entry` for every further job or project that uses it,
+#                          capped at `cap`.
+#
+# The idea: where a skill appears says more than whether it appears. "Python" in a list
+# of skills is a claim; "Python" in two internships and a project is a track record.
+#
+# Example: Python used at one internship (1.0) is already at the cap.
+#          React used in two projects and nowhere else: 0.6 + 0.15 = 0.75.
+#          Docker named only in the skills list: 0.2.
+#
+# These numbers are judgement calls, not measurements. Change them here, then run
+# `python -m pytest tests/test_resume.py` and look at what moves.
+
+evidence:
+  base:
+    experience: 1.0       # used in a job, internship, co-op or research position
+    projects: 0.6         # used in a project
+    education: 0.3        # appears under education or coursework
+    skills: 0.2           # named in a skills list and nowhere else
+    # The three below are not in the original design; they are set by analogy and are
+    # the first numbers to revisit.
+    activities: 0.3       # clubs, leadership, volunteering: real use, but unpaid and unreviewed
+    certifications: 0.3   # a certificate names it: studied, like coursework
+    other: 0.2            # a summary or objective line: a claim, like the skills list
+  extra_entry: 0.15       # each further job or project that uses the skill
+  cap: 1.0
