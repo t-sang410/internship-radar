@@ -4,6 +4,8 @@ CLI:
   python -m tools.hunt discover                 # every source -> SQLite -> .tmp/hunt/open_*.json
   python -m tools.hunt discover --sources greenhouse,simplify,vansh,negarprh,europe --dry-run
   python -m tools.hunt refilter                 # re-run the hard filter on stored rows (after editing config/hunt.yaml)
+  python -m tools.hunt fetch-text [--limit N]   # fetch the posting text for GitHub-list stubs, then refilter
+  python -m tools.hunt analyze [--llm]          # role family + skills for every posting, then the demand table
 
 Statuses (jobs.status) are described in tools/db.py: open, filtered, duplicate.
 """
@@ -270,6 +272,45 @@ def refilter() -> dict:
     return dict(counts)
 
 
+def fetch_text(*, limit: int | None = None, use_browser: bool = False, retry: tuple[str, ...] = ()) -> dict:
+    """Fetch the real posting text for GitHub-list stubs (tools/fetch_jd.py), then re-run
+    the filter: a posting's own text can carry a citizenship line the stub never had."""
+    from tools import fetch_jd
+    db.migrate()
+    conn = db.connect()
+    fetcher = fetch_jd.Fetcher(use_browser=use_browser)
+    try:
+        counts = fetch_jd.backfill(conn, fetcher, LIST_SOURCES, limit=limit, retry=retry,
+                                   progress=lambda msg: log.info("fetch-text: %s", msg))
+    finally:
+        fetcher.close()
+        conn.close()
+    return {"fetch": dict(counts), "refilter": refilter()}
+
+
+def analyze(*, use_llm: bool = False, max_llm_calls: int | None = None) -> tuple[dict, str]:
+    """Classify every posting, extract skills from the ones with real text, rebuild the
+    per-family demand table. Returns (counts, printable report). Every step replaces its
+    own rows, so running it again on the same data gives the same tables."""
+    from tools import role_family, skill_stats, skills
+    db.migrate()
+    conn = db.connect()
+    try:
+        fallback = None
+        if use_llm:
+            from tools import llm_family
+            kw = {} if max_llm_calls is None else {"max_calls": max_llm_calls}
+            fallback = llm_family.LlmFallback(conn, **kw)
+        result: dict = {"families_all_rows": role_family.classify_all(conn, fallback=fallback)}
+        if fallback is not None:
+            result["llm"] = fallback.summary()
+        result["skills"] = skills.extract_all(conn)
+        result["postings_per_family"] = skill_stats.compute(conn)
+        return result, skill_stats.format_report(conn)
+    finally:
+        conn.close()
+
+
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s",
                         stream=sys.stderr)
@@ -279,9 +320,25 @@ def main(argv: list[str] | None = None) -> int:
     d.add_argument("--sources", default=",".join(ALL_SOURCES))
     d.add_argument("--dry-run", action="store_true")
     sub.add_parser("refilter")
+    f = sub.add_parser("fetch-text", help="fetch posting text for GitHub-list stubs (once per URL)")
+    f.add_argument("--limit", type=int, help="at most this many network fetches")
+    f.add_argument("--browser", action="store_true", help="render JavaScript-only pages in headless Chromium")
+    f.add_argument("--retry", default="", help="comma-separated cached statuses to try again, e.g. error,thin")
+    an = sub.add_parser("analyze", help="role families, skills and the per-family demand table")
+    an.add_argument("--llm", action="store_true",
+                    help="ask Claude Haiku about generic titles (costs API credits; answers are cached)")
+    an.add_argument("--max-llm-calls", type=int, help="cap on new LLM requests in this run")
     args = p.parse_args(argv)
+    if args.cmd == "analyze":
+        result, report = analyze(use_llm=args.llm, max_llm_calls=args.max_llm_calls)
+        print(report)
+        print(json.dumps(result, indent=1), file=sys.stderr)
+        return 0
     if args.cmd == "discover":
         result = discover([s.strip() for s in args.sources.split(",") if s.strip()], dry_run=args.dry_run)
+    elif args.cmd == "fetch-text":
+        result = fetch_text(limit=args.limit, use_browser=args.browser,
+                            retry=tuple(x.strip() for x in args.retry.split(",") if x.strip()))
     else:
         result = refilter()
     print(json.dumps(result, indent=1))

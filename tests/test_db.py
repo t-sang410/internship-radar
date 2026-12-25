@@ -1,4 +1,6 @@
 import sqlite3
+
+import pytest
 from pathlib import Path
 
 from tools import db
@@ -31,6 +33,35 @@ class TestMigrate:
         with sqlite3.connect(p) as c:
             tables = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         assert {"jobs", "scraper_runs", "schema_version"}.issubset(tables)
+        assert {"jd_fetches", "posting_facts", "posting_skills", "role_skill_stats",
+                "role_family_counts", "llm_family_cache"}.issubset(tables)
+
+    def test_version_1_database_is_upgraded_in_place(self, tmp_path):
+        """A database made before Phase 1 keeps its rows and gains the new tables."""
+        p = tmp_path / "jobs.db"
+        with sqlite3.connect(p) as c:
+            c.executescript(db.SCHEMA)
+            c.execute("INSERT INTO schema_version(version) VALUES (1)")
+            c.execute(
+                """INSERT INTO jobs (company, title, title_normalized, upsert_key, source,
+                                     scraped_date, first_seen_date, last_seen_date)
+                   VALUES ('Acme', 'Intern', 'intern', 'k1', 'greenhouse', 'd', 'd', 'd')""")
+        db.migrate(p)
+        with sqlite3.connect(p) as c:
+            assert c.execute("SELECT version FROM schema_version").fetchall() == [(db.SCHEMA_VERSION,)]
+            assert c.execute("SELECT company FROM jobs").fetchall() == [("Acme",)]
+            c.execute("SELECT * FROM posting_skills")   # exists
+
+    def test_newer_database_is_refused(self, tmp_path):
+        p = tmp_path / "jobs.db"
+        db.migrate(p)
+        with sqlite3.connect(p) as c:
+            c.execute("UPDATE schema_version SET version=?", (db.SCHEMA_VERSION + 1,))
+        with pytest.raises(RuntimeError, match="expects"):
+            db.migrate(p)
+
+    def test_every_version_has_a_migration(self):
+        assert sorted(db.MIGRATIONS) == list(range(2, db.SCHEMA_VERSION + 1))
 
     def test_idempotent(self, tmp_path):
         p = tmp_path / "jobs.db"

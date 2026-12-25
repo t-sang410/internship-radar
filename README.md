@@ -9,10 +9,13 @@ ML, ...), paste your resume, and see
   only list under coursework shows up as a big gap
 - what to work on next: certificates and project ideas aimed at your biggest gaps
 
-This repo has the first part, the postings pipeline that everything else is built on.
-The resume analysis is in progress.
+This repo has the data side so far: the postings pipeline, and the analysis that turns
+postings into "what does this role ask for". The resume analysis is in progress.
 
-`Python` · `SQLite` · `httpx` · `Playwright` · `pytest` (163 tests)
+`Python` · `SQLite` · `httpx` · `Playwright` · `pytest` (346 tests)
+
+How the pieces fit together, the data model and the reasons behind the design are in
+[ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## What it does
 
@@ -23,8 +26,14 @@ The resume analysis is in progress.
 | Filter | `tools/hunt_filter.py`, `config/hunt.yaml` | Drops roles that aren't internships, past terms, and postings with eligibility lines an international student can't meet: citizens or PR only, security clearance, wage-subsidy programs, or no visa sponsorship outside Canada. |
 | Dedupe | `tools/hunt.py` | Merges the same role from different sources (same company, cleaned title and region), keeping the copy with the real posting text. |
 | Store | `tools/db.py` | Everything goes into SQLite (`.tmp/jobs.db`) with a status: `open`, `filtered` (with the reason) or `duplicate` (pointing at the kept row). |
+| Fetch text | `tools/fetch_jd.py` | GitHub-list rows arrive without the posting text. Each posting page is fetched once, cached by URL, with a delay per site, a robots.txt check, and a back-off when a site says slow down. |
+| Role family | `tools/role_family.py`, `config/role_families.yaml` | Sorts each posting into one of ten role families (full-stack, backend, frontend, mobile, data science, ML/AI, data engineering, QA/test, DevOps/cloud, embedded) by ordered title rules. Generic titles go to a "general" bucket instead of being guessed. |
+| Skills | `tools/skills.py`, `config/keywords.yaml` | Finds the skills each posting mentions and whether they sit under requirements or nice-to-haves. Short names like Go, R and C only count next to other languages. |
+| Skill demand | `tools/skill_stats.py` | For each role family, the share of postings that mention each skill, with the number of postings behind it. Families with fewer than 30 postings say "not enough data". |
+| Measure | `eval/` | A labelling script for hand-labelling a random sample of postings, and a command that prints the classifier's accuracy against those labels. |
 
-So far it has stored about 6,000 postings.
+A full run on 2026-12-25 read about 28,900 postings from the seven sources and kept the
+3,444 that are technical internships.
 
 ## Quick start
 
@@ -36,11 +45,17 @@ python -m venv .venv
 .venv/bin/python -m tools.hunt discover --dry-run  # scrape and filter, write nothing
 .venv/bin/python -m tools.hunt discover            # scrape -> SQLite -> .tmp/hunt/open_<time>.json
 .venv/bin/python -m tools.hunt refilter            # re-run the filter after editing config/hunt.yaml
-.venv/bin/python -m tools.fetch_jd <url>           # fetch one posting's text (for GitHub-list rows)
+.venv/bin/python -m tools.hunt fetch-text          # fetch posting text for GitHub-list rows (slow on purpose)
+.venv/bin/python -m tools.hunt analyze             # role families, skills, and the per-family skill table
+.venv/bin/python -m tools.skill_stats --family ml_ai --top 20
+.venv/bin/python -m eval.label_role_family         # hand-label postings to measure the classifier
+.venv/bin/python -m eval.role_family               # print classifier accuracy
 .venv/bin/python -m pytest -q
 ```
 
 `discover --sources greenhouse,simplify` runs only some sources. No API keys are needed.
+`analyze --llm` is optional: it asks Claude Haiku about postings whose title names no
+specialty, which needs `pip install anthropic` and an API key, and costs credits.
 
 ## Configuration
 
@@ -48,7 +63,8 @@ python -m venv .venv
 |---|---|
 | `config/companies.yaml` | Companies to scrape (`board_token` for Greenhouse, Lever or Ashby) and their tier. `tier-only` entries let big names from the GitHub lists through. |
 | `config/hunt.yaml` | The filter: internship title patterns, eligibility and sponsorship phrases, and which company tiers count in each region. |
-| `config/keywords.yaml` | A skill vocabulary with aliases, the starting point for the skill extractor. |
+| `config/role_families.yaml` | The role families and the ordered title rules that assign them. |
+| `config/keywords.yaml` | The skill vocabulary: aliases, case rules, and the context rules for short names. |
 
 ## How the filter decides
 
@@ -64,6 +80,13 @@ exactly what moved.
 Board APIs are public and read once per run, with a pause between companies. GitHub lists
 are read from their raw README or JSON files.
 
+Posting pages are fetched once each and the result is cached, so a second run only asks
+for postings that are new. Requests are spaced per site, robots.txt is obeyed, and a page
+that refuses (401, 403 or a bot check) is recorded and left alone. On a 429 the fetcher
+waits as long as the server asks, slows down for that site, and stops asking it for the
+rest of the run. Pages that can't be fetched politely are simply missing from the skill
+tables.
+
 ## Layout
 
 ```
@@ -73,10 +96,15 @@ tools/
   level.py         intern / new grad / 1-2 years / senior
   hunt_filter.py   the eligibility filter
   hunt.py          discover, dedupe, export, refilter
-  db.py            SQLite schema and upsert
-  fetch_jd.py      fetch one posting's text (HTTP first, headless Chromium if needed)
-config/            companies, filter rules, skill vocabulary
-tests/             pytest, with recorded API fixtures in tools/scrapers/fixtures/
+  db.py            SQLite schema, migrations and upsert
+  fetch_jd.py      fetch posting text: one URL, or every stub row (cached, throttled)
+  role_family.py   role family from the title, by ordered rules
+  llm_family.py    optional LLM fallback for generic titles (cached, capped)
+  skills.py        skills per posting, required vs nice-to-have
+  skill_stats.py   per-family skill demand table
+eval/              hand-labelling script and classifier accuracy
+config/            companies, filter rules, role families, skill vocabulary
+tests/             pytest; recorded API fixtures in tools/scrapers/fixtures/, others in tests/fixtures/
 ```
 
 ## Licence

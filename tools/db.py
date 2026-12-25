@@ -6,6 +6,14 @@ Posting status (jobs.status):
   open       passed the hard filter and is the kept copy of its role
   filtered   failed the hard filter (reason in status_reason)
   duplicate  the same role from another source (status_reason names the kept row)
+
+Tables added in schema version 2 (the skill-demand side):
+  jd_fetches        one row per posting URL fetched by tools/fetch_jd.py (the cache)
+  posting_facts     each posting's role family and how it was decided
+  posting_skills    which skills each posting mentions, and in which kind of section
+  role_skill_stats  per role family: how many postings mention each skill
+  role_family_counts  per role family: how many postings with text there are (the N)
+  llm_family_cache  answers from the optional LLM fallback, keyed by jd_hash
 """
 
 from __future__ import annotations
@@ -19,7 +27,7 @@ from typing import Any
 
 DB_PATH = Path(__file__).resolve().parent.parent / ".tmp" / "jobs.db"
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS schema_version (
@@ -90,6 +98,67 @@ CREATE TABLE IF NOT EXISTS scraper_runs (
 CREATE INDEX IF NOT EXISTS idx_runs_source ON scraper_runs(source);
 """
 
+# Schema changes after version 1, applied in order by migrate(). Each script moves the
+# database up one version, so an existing .tmp/jobs.db keeps its rows.
+MIGRATIONS: dict[int, str] = {
+    2: """
+CREATE TABLE IF NOT EXISTS jd_fetches (
+    url TEXT PRIMARY KEY,
+    status TEXT NOT NULL,          -- ok | thin | mismatch | gone | blocked | robots | rate_limited | error
+    method TEXT,                   -- ats_api | jsonld | http | browser
+    http_status INTEGER,
+    chars INTEGER NOT NULL DEFAULT 0,
+    text TEXT,
+    error TEXT,
+    fetched_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS posting_facts (
+    job_id INTEGER PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,
+    role_family TEXT NOT NULL,
+    family_method TEXT NOT NULL,   -- title_rule | llm | default
+    family_rule TEXT,              -- the pattern that matched, for debugging
+    jd_hash TEXT,                  -- the text the decision was made on
+    classified_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_facts_family ON posting_facts(role_family);
+
+CREATE TABLE IF NOT EXISTS posting_skills (
+    job_id INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    skill TEXT NOT NULL,
+    section TEXT NOT NULL,         -- required | nice | other (the strongest one seen)
+    mentions INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (job_id, skill)
+);
+CREATE INDEX IF NOT EXISTS idx_skills_skill ON posting_skills(skill);
+
+CREATE TABLE IF NOT EXISTS role_skill_stats (
+    role_family TEXT NOT NULL,
+    skill TEXT NOT NULL,
+    n_postings INTEGER NOT NULL,   -- postings with real text in this family (the N)
+    n_mentioned INTEGER NOT NULL,  -- of those, how many mention the skill
+    n_required INTEGER NOT NULL,   -- of those, how many list it in a requirements section
+    pct REAL NOT NULL,             -- 100 * n_mentioned / n_postings
+    computed_at TEXT NOT NULL,
+    PRIMARY KEY (role_family, skill)
+);
+
+CREATE TABLE IF NOT EXISTS role_family_counts (
+    role_family TEXT PRIMARY KEY,  -- a family id, or 'all'
+    n_postings INTEGER NOT NULL,   -- postings with real text, one per company + title
+    n_companies INTEGER NOT NULL,  -- how many different companies those postings come from
+    computed_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS llm_family_cache (
+    jd_hash TEXT PRIMARY KEY,
+    model TEXT NOT NULL,
+    role_family TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+""",
+}
+
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -106,20 +175,30 @@ def connect(db_path: Path | str = DB_PATH) -> sqlite3.Connection:
 
 
 def migrate(db_path: Path | str = DB_PATH) -> None:
+    """Create the version-1 tables if missing, then apply each later migration once."""
     conn = connect(db_path)
     try:
         conn.executescript(SCHEMA)
         row = conn.execute("SELECT version FROM schema_version LIMIT 1").fetchone()
+        version = 1 if row is None else row["version"]
         if row is None:
-            conn.execute("INSERT INTO schema_version(version) VALUES (?)", (SCHEMA_VERSION,))
-        elif row["version"] != SCHEMA_VERSION:
+            conn.execute("INSERT INTO schema_version(version) VALUES (1)")
+        if version > SCHEMA_VERSION:
             raise RuntimeError(
-                f"DB at version {row['version']}, this code expects {SCHEMA_VERSION}. "
-                "Delete .tmp/jobs.db and run discover again."
+                f"DB at version {version}, this code expects {SCHEMA_VERSION} or older. "
+                "Update the code, or delete .tmp/jobs.db and run discover again."
             )
+        for v in range(version + 1, SCHEMA_VERSION + 1):
+            conn.executescript(MIGRATIONS[v])
+            conn.execute("UPDATE schema_version SET version=?", (v,))
         conn.commit()
     finally:
         conn.close()
+
+
+def has_real_text(jd_text: str | None) -> bool:
+    """True when jd_text is a posting's own description, not a GitHub-list stub."""
+    return len(jd_text or "") >= STUB_JD_CHARS
 
 
 # Columns that an incoming scraped row may set on insert/update. `id`, the seen dates

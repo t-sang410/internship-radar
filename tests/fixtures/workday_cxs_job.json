@@ -1,0 +1,11 @@
+{
+  "jobPostingInfo": {
+    "id": "abc123",
+    "title": "Software Developer, Co-op",
+    "location": "Toronto",
+    "timeType": "Full time",
+    "jobReqId": "REQ-0001",
+    "jobDescription": "<p><b>About the role</b></p><p>You will join a product team that builds the billing platform used by thousands of customers. Interns ship real features, take part in code review and pair with a mentor every week.</p><p><b>What you'll do</b></p><ul><li>Build and test REST APIs in Ruby on Rails and TypeScript.</li><li>Write unit tests and take part in on-call shadowing.</li><li>Work with designers to ship React components.</li></ul><p><b>Requirements</b></p><ul><li>Enrolled in a Computer Science or related co-op program.</li><li>Experience with at least one of Python, Java or TypeScript.</li><li>Comfortable with Git and SQL.</li></ul><p><b>Nice to have</b></p><ul><li>Docker or AWS experience.</li><li>Previous internship experience.</li></ul>"
+  },
+  "hiringOrganization": {"name": "Example Co"}
+}

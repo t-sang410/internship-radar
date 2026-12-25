@@ -2,8 +2,9 @@
 
 Internship Radar is a tool for students: pick a role, paste a resume, and see eligible
 internships with fit scores, the skills that role asks for most, and the resume's strengths
-and gaps. This repo currently holds the postings pipeline (collect, filter, dedupe); see
-README.md.
+and gaps. This repo currently holds the postings pipeline (collect, filter, dedupe) and the
+skill-demand analysis (fetch text, role family, skills, per-family table); see README.md
+and ARCHITECTURE.md.
 
 - Run the tests with `python -m pytest -q` before and after a change. Scrapers are tested
   against recorded fixtures in `tools/scrapers/fixtures/`; never hit live APIs in tests.
@@ -13,4 +14,15 @@ README.md.
   must stay idempotent: running it twice changes nothing.
 - Be polite to sources: public endpoints only, a delay between requests, and never work
   around a site that blocks automated requests.
-- `.tmp/` is disposable output and is git-ignored.
+- `tools/fetch_jd.py` holds the politeness rules: once per URL (cached in `jd_fetches`), a
+  delay per site, robots.txt, `blocked` and `robots` are never retried, 429 backs off. Don't
+  loosen them.
+- Role-family rules live in `config/role_families.yaml` (order matters) and the skill
+  vocabulary in `config/keywords.yaml`. Change a pattern there, then add the title or posting
+  line that motivated it to `tests/test_role_family.py` or `tests/test_skills.py`.
+- `classify_all`, `extract_all` and `skill_stats.compute` must stay repeatable like dedupe.
+- Schema changes go in `db.MIGRATIONS` as a new version; never edit a released migration.
+- Keep ARCHITECTURE.md current when modules, tables or design choices change.
+- The LLM fallback (`analyze --llm`) spends API credits: never run it without being asked.
+- `.tmp/` is git-ignored. It holds fetched posting text that takes hours to collect politely,
+  so don't delete `.tmp/jobs.db` casually. `notes/` is private and git-ignored.

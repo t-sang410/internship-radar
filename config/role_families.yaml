@@ -1,0 +1,58 @@
+# Role families (tools/role_family.py). A posting gets exactly one.
+#
+# The ten `target` families are the roles a student can pick. Two more buckets keep the
+# numbers honest instead of forcing every posting into one of the ten:
+#   general_swe  a software title that names no specialty ("Software Engineer Intern")
+#   other        a technical internship outside the ten (hardware, security, product, quant...)
+#
+# Rules are tried top to bottom against the title and the first match wins, so the order
+# is part of the logic: "Embedded Software Engineer" must reach `embedded` before the
+# catch-all software rule, and "Hardware Test Engineer" must reach `other` before QA.
+# Matching is case-insensitive. Patterns are Python regexes.
+
+families:
+  full_stack: Full-stack
+  backend: Backend
+  frontend: Frontend
+  mobile: Mobile
+  data_science: Data science & analytics
+  ml_ai: ML / AI
+  data_engineering: Data engineering
+  qa_test: QA / test
+  devops_cloud: DevOps / cloud
+  embedded: Embedded
+  general_swe: Software engineering (general)
+  other: Other technical
+
+target: [full_stack, backend, frontend, mobile, data_science, ml_ai, data_engineering, qa_test, devops_cloud, embedded]
+
+rules:
+  # Firmware and embedded software first: these titles often also say "software" or "test".
+  - { family: embedded, name: embedded, pattern: '\b(embedded|firmware|rtos|device drivers?|bsp|microcontrollers?)\b' }
+
+  # Hardware and other engineering disciplines: technical, but not one of the ten.
+  - { family: other, name: hardware, pattern: '\b(hardware|electrical|electronics?|asic|rtl|fpga|vlsi|soc|silicon|circuits?|analog|mixed[- ]signal|rf|photonics?|optical|physical design|digital design|design verification|verification engineer\w*|design for test|dft|validation engineer\w*|mechanical|mechatronics|manufacturing|process engineer\w*|industrial|controls engineer\w*|systems? engineer\w*)\b' }
+  - { family: other, name: security, pattern: '\b(security|cyber\w*|infosec|penetration|threat|soc analyst)\b' }
+  - { family: other, name: product_program, pattern: '\b(product manag\w*|program manag\w*|project manag\w*|product owner|business analyst|business systems?|technical writer|scrum master|product (design|operations|marketing))\b' }
+  - { family: other, name: quant, pattern: '\b(quant\w*|trading|trader)\b' }
+
+  # QA before the software specialties: "Software Engineer in Test" is a QA role.
+  - { family: qa_test, name: qa, pattern: '\b(sdet|qa|quality assurance|quality engineer\w*|software (development )?engineer(ing)? in test|test automation|automation test\w*|software test\w*|test (engineer\w*|developer|analyst))\b' }
+
+  # ML / AI before data science: "Data Science & Machine Learning Intern" is filed under ML.
+  - { family: ml_ai, name: ml_ai, pattern: '\b(machine learning|ml|mlops|ai|a\.i\.|artificial intelligence|deep learning|nlp|natural language|computer vision|llms?|gen ?ai|generative|reinforcement learning|perception|applied scientist|research scientist|autonomy)\b' }
+
+  - { family: data_engineering, name: data_engineering, pattern: '\b(data engineer\w*|data platforms?|data infrastructure|data pipelines?|data warehous\w*|analytics engineer\w*|etl|database (engineer\w*|developer|administrator)|big data)\b' }
+  - { family: data_science, name: data_science, pattern: '\b(data scien\w*|data analy\w*|analytics?|business intelligence|bi|statistic\w*|biostatistic\w*|data (specialist|governance|management|quality|visuali[sz]ation|insights?|reporting|associate|intern|co-?op|student)|decision science)\b' }
+
+  - { family: mobile, name: mobile, pattern: '\b(mobile|ios|android|react native|flutter|swift|kotlin)\b' }
+  - { family: full_stack, name: full_stack, pattern: '\bfull[- ]?stack\b' }
+  - { family: frontend, name: frontend, pattern: '\b(front[- ]?end|ui (engineer\w*|developer)|web (developer|development|engineer\w*)|react|angular|ux engineer\w*)\b' }
+  - { family: backend, name: backend, pattern: '\b(back[- ]?end|server[- ]side|api (engineer\w*|developer)|distributed systems|java (developer|engineer\w*)|\.net developer)\b' }
+  - { family: devops_cloud, name: devops_cloud, pattern: '\b(devops|devsecops|sre|site reliability|cloud|infrastructure|platform (engineer\w*|operations)|kubernetes|release engineer\w*|build engineer\w*|production engineer\w*|reliability engineer\w*|aws|azure|gcp)\b' }
+
+  # A software title with no specialty named. The optional LLM fallback reads the posting
+  # text for these and may move them into one of the ten.
+  - { family: general_swe, name: generic_software, pattern: '\b(software|developer|development|programm(er|ing)|sde|swe|computer science|application (engineer\w*|developer)|engineer(ing)?)\b' }
+
+# Anything no rule matches is `other`.

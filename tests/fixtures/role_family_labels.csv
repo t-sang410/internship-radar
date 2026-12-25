@@ -1,0 +1,11 @@
+upsert_key,company,title,family,labelled_at
+k01,Acme,Backend Developer Intern,backend,2026-12-25T00:00:00+00:00
+k02,Acme,Software Engineer Intern,backend,2026-12-25T00:00:00+00:00
+k03,Bolt,Software Engineer Intern,general_swe,2026-12-25T00:00:00+00:00
+k04,Bolt,Data Engineer Intern,data_engineering,2026-12-25T00:00:00+00:00
+k05,Cedar,Data Analyst Co-op,data_science,2026-12-25T00:00:00+00:00
+k06,Cedar,Machine Learning Intern,ml_ai,2026-12-25T00:00:00+00:00
+k07,Dune,AI Product Intern,other,2026-12-25T00:00:00+00:00
+k08,Dune,Embedded Software Engineer Intern,embedded,2026-12-25T00:00:00+00:00
+k09,Elm,Software Developer Co-op,full_stack,2026-12-25T00:00:00+00:00
+k10,Elm,QA Automation Intern,qa_test,2026-12-25T00:00:00+00:00

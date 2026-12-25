@@ -1,0 +1,233 @@
+# Architecture
+
+How Internship Radar is put together: what each file does, how they call each other, what
+is stored, and why it is built this way. This describes the code as it is today. The parts
+still to come are listed at the end.
+
+## What the project does
+
+A student picks a target role and pastes a resume. The tool shows the internships they
+are eligible for, the skills that role's postings ask for most, and where the resume is
+strong or thin against that demand.
+
+Everything rests on posting data, and that is what this repository holds so far:
+
+1. **Collect** internship postings from public job boards and curated GitHub lists.
+2. **Filter** them for eligibility (stored with a reason) and **merge** duplicates.
+3. **Fetch** the real posting text for list rows, which arrive as three-line stubs.
+4. **Classify** each posting into a role family.
+5. **Extract** the skills each posting mentions, and whether they are required or nice to have.
+6. **Count**, per role family, the share of postings that mention each skill.
+
+## Data flow
+
+```mermaid
+flowchart TD
+    subgraph sources [Public sources]
+        B[Greenhouse / Lever / Ashby<br/>board APIs, 129 companies]
+        L[Four GitHub internship lists<br/>rows are stubs: no posting text]
+    end
+
+    B --> S[tools/scrapers/*]
+    L --> S
+    S -->|raw rows| H[tools/hunt.py<br/>discover]
+
+    H --> N[normalize.py + level.py<br/>clean title, dates, key, level]
+    N --> F[hunt_filter.py<br/>eligibility verdict]
+    F --> DBJ[(jobs)]
+    H -->|dedupe| DBJ
+
+    DBJ -->|stub rows| FJ[fetch_jd.py<br/>once per URL, throttled,<br/>robots.txt, back off on 429]
+    FJ --> C[(jd_fetches<br/>cache by URL)]
+    FJ -->|real text| DBJ
+    FJ -.->|then refilter| F
+
+    DBJ --> RF[role_family.py<br/>title rules]
+    RF -.->|generic titles only,<br/>optional| LLM[llm_family.py<br/>Claude Haiku, cached by jd_hash]
+    RF --> PF[(posting_facts)]
+
+    DBJ --> SK[skills.py<br/>vocabulary + sections<br/>+ boilerplate removal]
+    SK --> PS[(posting_skills)]
+
+    PF --> ST[skill_stats.py<br/>one posting per company + title<br/>N >= 30 or 'not enough data']
+    PS --> ST
+    ST --> RS[(role_skill_stats<br/>role_family_counts)]
+
+    PF --> EV[eval/role_family.py<br/>accuracy vs hand labels]
+    LAB[eval/label_role_family.py<br/>hand labels CSV] --> EV
+```
+
+The same thing as commands:
+
+```bash
+python -m tools.hunt discover        # collect, normalize, filter, store, dedupe
+python -m tools.hunt fetch-text      # real text for list stubs, then re-run the filter
+python -m tools.hunt analyze         # role family + skills + the per-family table
+python -m eval.label_role_family     # hand-label a random sample of postings
+python -m eval.role_family           # classifier accuracy against those labels
+```
+
+## Modules
+
+| File | Job | Called by | Calls |
+|---|---|---|---|
+| `tools/scrapers/ats_common.py` | Shared HTTP client, HTML-to-text, the base class for one-request-per-company board scrapers | the three board scrapers, `fetch_jd` | `config/companies.yaml` |
+| `tools/scrapers/greenhouse.py`, `lever.py`, `ashby.py` | Parse one board API response into raw rows with real posting text | `hunt.discover` | `ats_common` |
+| `tools/scrapers/simplify.py`, `github_md.py`, `europe.py` | Parse four GitHub lists into raw rows. These rows are stubs (terms, sponsorship note, category) | `hunt.discover` | `ats_common`, `hunt_filter` |
+| `tools/normalize.py` | Clean a raw row: normalized title, `upsert_key` (company + title + location), `jd_hash`, dates, salary | `hunt.process_raw`, `fetch_jd`, `llm_family` | none |
+| `tools/level.py` | Tag a row intern / new grad / 1–2 years / senior | `hunt.process_raw` | none |
+| `tools/hunt_filter.py` | The eligibility filter: title gate, past terms, citizenship and clearance lines, sponsorship, region and company tier. Returns a verdict with a reason | `hunt`, scrapers, `skills` (company-name normalizing) | `config/hunt.yaml`, `config/companies.yaml` |
+| `tools/db.py` | SQLite schema, versioned migrations, `upsert_job`, scraper-run log | everything that stores | none |
+| `tools/hunt.py` | The command-line entry point and orchestrator: `discover`, `refilter`, `dedupe`, `fetch-text`, `analyze` | you | all of the above and below |
+| `tools/fetch_jd.py` | Fetch one posting's text, and `backfill` every stub row. Holds the politeness rules | `hunt.fetch_text` | `db`, `normalize`, `ats_common`, `lever` parser |
+| `tools/role_family.py` | Role family from the title, by ordered rules. Hands generic titles to a fallback if one is given | `hunt.analyze`, `eval` | `config/role_families.yaml`, `db` |
+| `tools/llm_family.py` | The optional fallback: asks Claude Haiku for a family, constrained to a JSON schema, cached, capped | `hunt.analyze --llm` | `role_family`, `db`, `normalize`, the `anthropic` package |
+| `tools/skills.py` | Find skills in posting text, mark required / nice / other, drop company boilerplate | `hunt.analyze`, `eval.label_role_family` | `config/keywords.yaml`, `db`, `hunt` (dedupe key), `hunt_filter` |
+| `tools/skill_stats.py` | Per family: N, number of companies, and the share of postings mentioning each skill. Prints the table | `hunt.analyze`, you | `db`, `hunt`, `role_family`, `skills` |
+| `eval/label_role_family.py` | Interactive hand-labelling of a random sample | you | `skill_stats.population`, `skills`, `role_family` |
+| `eval/role_family.py` | Accuracy, per-family precision and recall, common mix-ups | you | `eval/labels.py`, `role_family`, `db` |
+
+`tools/hunt.py` imports the analysis modules inside its functions, so `skills.py` and
+`skill_stats.py` can import `hunt` for the dedupe key without an import cycle.
+
+Configuration is data, not code:
+
+| File | Controls |
+|---|---|
+| `config/companies.yaml` | Which boards to read, and each company's tier |
+| `config/hunt.yaml` | Every pattern the eligibility filter uses |
+| `config/role_families.yaml` | The families and the ordered title rules |
+| `config/keywords.yaml` | The skill vocabulary: aliases, case rules, context rules, which terms are too broad to count |
+
+## Data model
+
+SQLite, one file (`.tmp/jobs.db`, git-ignored). `tools/db.py` keeps a schema version and
+applies each migration once, so an existing database keeps its rows when tables are added.
+
+| Table | One row per | Key columns |
+|---|---|---|
+| `jobs` | posting from one source | `upsert_key` (unique), `company`, `title`, `location`, `jd_text`, `jd_hash`, `source`, `region`, `company_tier`, `status`, `status_reason`, seen dates |
+| `scraper_runs` | run of one source | counts, errors, duration, status |
+| `jd_fetches` | posting URL ever fetched | `url` (primary key), `status`, `method`, `http_status`, `text`, `fetched_at` |
+| `posting_facts` | posting | `role_family`, `family_method` (`title_rule` / `llm` / `default`), `family_rule`, `jd_hash` |
+| `posting_skills` | posting × skill | `section` (`required` / `nice` / `other`, the strongest seen), `mentions` |
+| `role_skill_stats` | family × skill | `n_postings`, `n_mentioned`, `n_required`, `pct` |
+| `role_family_counts` | family | `n_postings`, `n_companies` |
+| `llm_family_cache` | distinct posting text sent to the LLM | `jd_hash` (primary key), `model`, `role_family` |
+
+**Posting status** (`jobs.status`):
+
+| Status | Meaning |
+|---|---|
+| `open` | passed the eligibility filter and is the kept copy of its role |
+| `filtered` | failed the filter; `status_reason` says why |
+| `duplicate` | the same role from another source; `status_reason` names the kept row |
+
+**Fetch status** (`jd_fetches.status`):
+
+| Status | Meaning | Tried again? |
+|---|---|---|
+| `ok` | text fetched and written to the posting | no |
+| `thin` | page loaded but had too little text (usually built by JavaScript) | only on request |
+| `mismatch` | plenty of text, but not about this posting (often a careers home page after the role closed) | only on request |
+| `gone` | 404 / 410, or no longer on the company's board | only on request |
+| `error` | network failure or an unexpected status | only on request |
+| `robots` | robots.txt does not allow it | never |
+| `blocked` | 401 / 403, or a bot-check page | never |
+| `rate_limited` | 429: the site said slow down | yes, on the next run |
+
+## Design choices, and why
+
+**Rules first, a measured LLM second.** Role families come from ordered title rules in a
+YAML file. Rules are free, instant, and explainable: each decision stores the rule that
+made it. About 30% of internship titles name no specialty ("Software Engineer Intern");
+those go to a `general_swe` bucket rather than being guessed. An optional LLM step can
+read the posting text for exactly those rows. It is off by default, its answers are
+constrained to the known family ids, cached by the hash of the text, and capped per run.
+Whether it helps is a number, not an opinion: `eval/role_family.py` reports accuracy per
+decision method against hand labels.
+
+**Twelve buckets, ten families.** The product offers ten role families. The classifier
+also has `general_swe` and `other` (hardware, security, product, quant). Forcing every
+posting into the ten would put wrong postings inside each family and bend its percentages.
+
+**Statistics from every posting, eligibility only for listings.** The eligibility filter
+answers "can this student take this job?". The skill tables answer "what do employers
+ask for?". A posting that requires citizenship still tells you what backend interns are
+expected to know, so `skill_stats` counts every internship posting with real text,
+whatever its status.
+
+**One posting per company and title.** The same role listed in five cities, or on a
+board and two lists, is one data point. `skill_stats.population` groups by the dedupe key
+without the region and keeps the copy with the most text.
+
+**N ≥ 30, or "not enough data".** With ten postings, one posting moves a percentage by
+ten points. A family below 30 prints its N and no percentages. The number of companies is
+printed beside N, because many postings from few employers say less about the market.
+
+**Company boilerplate is not demand.** A line that repeats across at least half (and at
+least three) of a company's different roles is its "about us" text, not a requirement of
+the role, so it is skipped unless it sits under a requirements or nice-to-have heading. A
+skill that is the company's own name is ignored for that company.
+
+**Short skill names need context.** "Go", "R" and "C" are ordinary words and letters.
+They count only when the same line also names another language or a word like
+"programming". Names that are also English words ("Excel", "Spark", "Swift", "React")
+match case-sensitively. Each rule was written against a real posting line, and that line
+is a test.
+
+**Required vs nice-to-have by section.** Postings are read line by line; a heading such
+as "Requirements" or "Nice to have" sets the section until the next known heading, and a
+line that says "preferred" or "is a plus" is nice-to-have wherever it is. Each skill keeps
+the strongest section it appeared in.
+
+**Polite fetching is part of the design.** Each URL is fetched once and the outcome is
+cached, good or bad. Requests are spaced per *site* (the registrable domain: every
+company's Workday board is a subdomain of one service that counts requests across all of
+them). robots.txt is checked on every hop of a redirect and its Crawl-delay obeyed. A 401/403 or bot-check page is
+final and is never retried another way. A 429 makes the fetcher wait as long as the server
+asks, halve its pace for that site, and stop asking that site after a second 429 until a
+later run. Headless Chromium is opt-in and used only when a page loaded normally and its
+text is built by JavaScript.
+
+**Idempotent steps.** `dedupe`, `classify_all`, `extract_all` and `compute` each replace
+their own output and give the same result when run twice on the same data. A daily job can
+then be re-run after a failure without cleaning up first.
+
+**SQLite now, Postgres later.** One writer on one laptop, nothing to install, and a fresh
+database per test in milliseconds. Postgres arrives with the API and Docker, when several
+processes need to write at once. Until then migrations are plain SQL scripts keyed by
+schema version, which is the same shape they will have in Postgres.
+
+**Configuration in YAML.** Filter phrases, family rules and the skill vocabulary change
+far more often than the code that applies them, and each change should come with the
+posting sentence that motivated it as a test.
+
+**Privacy and limits.** The database, with posting text, stays local and git-ignored;
+full posting text is never published. Only public endpoints are read, and no source that
+blocks automated requests is worked around.
+
+## Testing
+
+`python -m pytest -q` runs everything offline. Scrapers parse recorded API responses.
+The fetcher runs against a fake HTTP transport with a fake clock, so the throttle,
+robots.txt handling, 429 back-off and the cache are tested without a network or a real
+delay. The LLM wrapper is tested with a fake client. Classifier, extractor and statistics
+tests use small hand-written postings, and the awkward cases are real posting lines.
+
+## Known limits
+
+- Section detection depends on headings it recognises; a posting with unusual headings
+  has all its skills counted as "mentioned" and none as "required".
+- Skill matching is vocabulary-based: a skill missing from `config/keywords.yaml` is not
+  counted, and a degree line ("a degree in Statistics") counts as a mention.
+- Pages that need JavaScript, disallow crawlers, or sit behind a bot check are not fetched,
+  so employers on those systems are under-represented.
+- Without the LLM fallback, roles with generic titles stay in `general_swe`, which keeps
+  full-stack, backend, frontend and mobile small.
+
+## Not built yet
+
+Resume parsing and evidence scoring, fit scores and the strengths-and-gaps view, the
+certificate and project suggestions, the API, Docker, CI, the web front end, and the move
+to Postgres.

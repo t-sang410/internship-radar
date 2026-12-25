@@ -22,3 +22,6 @@ venv/
 .idea/
 .claude/
 *.swp
+
+# Private notes (interview prep, never published)
+notes/

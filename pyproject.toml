@@ -15,6 +15,10 @@ dependencies = [
 browser = [
     "playwright>=1.45.0",
 ]
+# Only for `python -m tools.hunt analyze --llm` (the optional role-family fallback).
+llm = [
+    "anthropic",
+]
 dev = [
     "pytest>=8.0.0",
     "pytest-cov>=5.0.0",

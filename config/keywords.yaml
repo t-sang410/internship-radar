@@ -1,25 +1,43 @@
 # Skill vocabulary: tools, languages, methods and domain nouns that internship postings ask
-# for. It seeds the skill extractor (planned) that counts which skills postings mention.
+# for. tools/skills.py reads it to find which skills each posting mentions.
 #
-# Each entry: term (display + default match), optional aliases, optional pattern (a regex
-# that replaces the default), optional case: true for case-sensitive matching.
+# Each entry:
+#   term      display name, and what is matched by default
+#   aliases   other spellings that count as the same skill
+#   pattern   a regex that replaces the default match (aliases are then ignored)
+#   case      true for case-sensitive matching ("Swift", "Excel", "Spark" are also words)
+#   context   a regex that must also match elsewhere on the same line, for names too
+#             short to trust alone. "Go", "R" and "C" use it: they only count next to
+#             another language or a word like "programming".
+#   unambiguous  spellings that count without the context check ("Golang")
+#   kind      "domain" marks a term too broad to be a skill ("Backend", "Cloud"). It is
+#             still extracted, but left out of the skill-demand tables.
 # Default match = the term or any alias as a whole word, case-insensitive.
+#
+# When you change a pattern, add the posting line that motivated it to tests/test_skills.py.
+
+# What makes a line "about programming languages". YAML anchor, reused by Go, R and C.
+language_context: &languages '(?<![A-Za-z0-9])(Python|Java|JavaScript|TypeScript|C\+\+|C#|Rust|Golang|Scala|Kotlin|Ruby|Perl|PHP|MATLAB|SAS|SQL|Fortran|Verilog|Bash|programming|coding|languages?|embedded|firmware|RStudio|tidyverse|statistical (software|packages?|computing))(?![A-Za-z0-9])'
 
 keywords:
   # Languages
   - { term: Python }
   - { term: Java, pattern: '\bJava\b(?!\s*Script)' }
   - { term: JavaScript, pattern: '(?<![\w.])(JavaScript|JS)(?![\w])' }
-  - { term: TypeScript, aliases: [TS] , pattern: '\b(TypeScript|TS)\b' , case: true }
+  # "Typescript" and "typescript" are common in postings; only the short "TS" needs its capitals.
+  - { term: TypeScript, pattern: '(?i:\btypescript\b)|\bTS\b', case: true }
   - { term: C++, pattern: '(?<![\w+])C\+\+(?![\w+])', case: true }
   - { term: C#, pattern: '(?<![\w#])C#(?![\w#])', case: true }
-  - { term: C, pattern: '(?<![\w/+#-])C(?![\w+#-])(?=\s*(,|/|and\b|or\b|\)|programming|language|code))', case: true }
-  - { term: Go, pattern: '\b(Golang|Go(?=\s*(,|/|\)|\.(?!\w)|$|and\b|or\b|programming|language)))', case: true }
+  # Not "1.5°C", "U.S.C.", "R/C", "C'est" or "Platform C": see `context` above.
+  - { term: C, pattern: '(?<![\w+#.°/-])C(?![\w+#''’-])', case: true, context: *languages }
+  # Not "Go home knowing..." or "Go/No-Go". "Golang" needs no context.
+  - { term: Go, pattern: '(?<![\w/-])Go(?![\w-]|/No)', case: true, context: *languages, unambiguous: [Golang] }
   - { term: Rust, case: true }
   - { term: Kotlin }
   - { term: Swift, case: true }
   - { term: Scala, case: true }
-  - { term: R, pattern: '(?<![\w/-])R(?![\w-])(?=\s*(,|/|and\b|or\b|\)|programming|language|studio))', case: true }
+  # Not "R&D" or "R/C" (radio control).
+  - { term: R, pattern: '(?<![\w/&.-])R(?![\w&/-])', case: true, context: *languages }
   - { term: MATLAB }
   - { term: SQL }
   - { term: Bash, aliases: [shell scripting, shell scripts] }
@@ -29,7 +47,7 @@ keywords:
   - { term: Verilog }
   - { term: VHDL }
   # Web / mobile frameworks
-  - { term: React, pattern: '\bReact(?!\s*Native)(\.js)?\b' }
+  - { term: React, pattern: '\bReact(?!\s*Native)(\.js|JS)?\b', case: true }   # not "react to incidents"
   - { term: React Native }
   - { term: Expo, case: true }
   - { term: Next.js, aliases: [NextJS] }
@@ -53,7 +71,7 @@ keywords:
   - { term: Computer Vision, aliases: [CV], pattern: '\bcomputer vision\b' }
   - { term: NLP, aliases: [natural language processing] }
   - { term: LLM, aliases: [LLMs, large language model, large language models] }
-  - { term: Generative AI, aliases: [GenAI, gen AI, LLM, LLMs, Llama] }
+  - { term: Generative AI, aliases: [GenAI, gen AI] }
   - { term: RAG, aliases: [retrieval-augmented generation, retrieval augmented generation], case: true }
   - { term: AI agents, aliases: [agentic, AI agent, LLM agents] }
   - { term: Prompt engineering }
@@ -65,11 +83,11 @@ keywords:
   - { term: NumPy }
   - { term: Jupyter }
   - { term: LSTM }
-  - { term: Hugging Face, aliases: [HuggingFace, transformers] }
+  - { term: Hugging Face, aliases: [HuggingFace] }
   - { term: OpenAI API, aliases: [OpenAI] }
-  - { term: Anthropic API, aliases: [Anthropic, Claude] }
+  - { term: Anthropic API, aliases: [Anthropic] }
   - { term: Claude Code }
-  - { term: Spark, aliases: [PySpark, Apache Spark] }
+  - { term: Spark, aliases: [PySpark, Apache Spark], case: true }
   - { term: Airflow }
   - { term: dbt, case: true }
   - { term: Snowflake }
@@ -90,7 +108,7 @@ keywords:
   - { term: Dashboards, aliases: [dashboard] }
   - { term: Tableau }
   - { term: Power BI }
-  - { term: Excel }
+  - { term: Excel, case: true }   # not "a culture where everyone can excel"
   - { term: Looker }
   # Databases
   - { term: PostgreSQL, aliases: [Postgres] }
@@ -117,9 +135,10 @@ keywords:
   - { term: DevOps }
   - { term: Microservices }
   - { term: Distributed systems }
-  - { term: Cloud }
+  - { term: Cloud, kind: domain }
   - { term: Serverless }
-  - { term: Networking, aliases: [TCP/IP, network protocols] }
+  # Not "social and networking events".
+  - { term: Networking, pattern: '\bTCP/IP\b|\bnetwork protocols\b|(?<!professional )\bnetworking\b(?!\s+(events?|opportunit\w*|sessions?|with\b))' }
   - { term: Jira }
   # Testing / quality
   - { term: Unit testing, aliases: [unit tests, unit test] }
@@ -129,7 +148,7 @@ keywords:
   - { term: Selenium }
   - { term: Playwright }
   - { term: Cypress }
-  - { term: QA, aliases: [quality assurance], case: true }
+  - { term: QA, aliases: [quality assurance], case: true, kind: domain }
   # Practice / domain
   - { term: Agile }
   - { term: Scrum }
@@ -141,9 +160,9 @@ keywords:
   - { term: FPGA }
   - { term: Cybersecurity, aliases: [cyber security, information security, network security, security engineering, application security] }
   - { term: API, aliases: [APIs] }
-  - { term: Full-stack, aliases: [full stack, fullstack] }
-  - { term: Backend, aliases: [back-end, back end, server-side, FastAPI, Django, Flask, Node.js, Spring Boot] }
-  - { term: Frontend, aliases: [front-end, front end] }
-  - { term: Mobile development, aliases: [mobile app, mobile apps, mobile development, iOS and Android, Android and iOS, React Native] }
+  - { term: Full-stack, aliases: [full stack, fullstack], kind: domain }
+  - { term: Backend, aliases: [back-end, back end, server-side], kind: domain }
+  - { term: Frontend, aliases: [front-end, front end], kind: domain }
+  - { term: Mobile development, aliases: [mobile app, mobile apps, mobile development, iOS and Android, Android and iOS], kind: domain }
   - { term: UI/UX, aliases: [UX, user experience] }
   - { term: Figma }
