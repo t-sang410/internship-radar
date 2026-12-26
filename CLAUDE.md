@@ -32,6 +32,11 @@ reader (sections, evidence score per skill); see README.md and ARCHITECTURE.md.
   resumes: one it cannot read gets a `Problem` telling the person what to change. Real
   resumes for evaluation go only in `eval/resumes/`, which is git-ignored; test fixtures
   are made-up people.
-- The evidence weights live in `config/scoring.yaml`.
+- The evidence weights live in `config/scoring.yaml`, including the length and recency
+  numbers. Tests of the resume reader pass a fixed `today`; anything that reads dates
+  must take `today` as an argument, never call `date.today()` deep inside.
+- The reader follows the structure commercial resume parsers document (months of use and
+  last-used date per skill, title and employer per job). Never describe it as replicating
+  an ATS or as "ATS-accurate": vendors do not publish their weights.
 - `.tmp/` is git-ignored. It holds fetched posting text that takes hours to collect politely,
   so don't delete `.tmp/jobs.db` casually. `notes/` is private and git-ignored.

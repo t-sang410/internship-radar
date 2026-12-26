@@ -1,18 +1,25 @@
 # How strongly a resume backs up a skill, from 0 to 1. tools/resume.py reads this.
 #
-# A skill's evidence score = the base for the best place it appears
-#                          + `extra_entry` for every further job or project that uses it,
-#                          capped at `cap`.
+# A skill's evidence score =
+#     ( the base for the best place it appears
+#         (when that place is a job: scaled by how many months it was used at jobs)
+#       + `extra_entry` for every further job or project that uses it,
+#       capped at `cap` )
+#     x a recency factor, when it was last used long ago.
 #
 # The idea: where a skill appears says more than whether it appears. "Python" in a list
 # of skills is a claim; "Python" in two internships and a project is a track record.
+# Months of use and the last-used date are what commercial resume parsers report for each
+# skill, so they are counted here too.
 #
-# Example: Python used at one internship (1.0) is already at the cap.
+# Example: Python used at one four-month internship: 1.0 x 0.78 = 0.78.
+#          Python used at two internships, eight months in all: 0.89 + 0.15, capped at 1.0.
 #          React used in two projects and nowhere else: 0.6 + 0.15 = 0.75.
 #          Docker named only in the skills list: 0.2.
 #
-# These numbers are judgement calls, not measurements. Change them here, then run
-# `python -m pytest tests/test_resume.py` and look at what moves.
+# These numbers are judgement calls, not measurements, and no parser vendor publishes
+# theirs. Change them here, then run `python -m pytest tests/test_resume.py` and look at
+# what moves.
 
 evidence:
   base:
@@ -27,3 +34,19 @@ evidence:
     other: 0.2            # a summary or objective line: a claim, like the skills list
   extra_entry: 0.15       # each further job or project that uses the skill
   cap: 1.0
+
+  # How long. Applies only when the skill's best place is a job. The months are calendar
+  # months of the jobs that mention the skill (two jobs in the same months count once).
+  # Not in the original design.
+  duration:
+    full_months: 12       # this many months or more counts in full
+    floor: 0.7            # one month, or a job with no dates, counts this share of the base
+                          # in between is a straight line: 4 months 0.78, 8 months 0.89
+
+  # How recent. Measured from the end of the latest dated job, project or activity that
+  # mentions the skill. A skill with no date anywhere is not reduced. Not in the original
+  # design.
+  recency:
+    full_within_months: 24    # last used within two years: no reduction
+    floor_at_months: 72       # last used six years ago or more ...
+    floor: 0.5                # ... counts half; in between is a straight line

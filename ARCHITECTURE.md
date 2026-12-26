@@ -22,9 +22,9 @@ The repository holds two sides so far. The posting side:
 And the resume side, which reads a resume given as text and keeps nothing:
 
 7. **Split** the resume into sections (experience, projects, education, skills and so on)
-   and into separate jobs and projects.
-8. **Score** the evidence for each skill, from 0 to 1, by where it appears and in how many
-   jobs and projects.
+   and into separate jobs and projects, and read each job's title, employer and dates.
+8. **Score** the evidence for each skill, from 0 to 1, by where it appears, in how many
+   jobs and projects, for how many months at jobs, and how recently.
 
 The two sides share one skill vocabulary, so a posting's "Python" and a resume's "Python"
 are the same thing. Matching them (fit scores, strengths and gaps) is not built yet.
@@ -108,8 +108,8 @@ python -m eval.resume                # the resume reader against hand-labelled r
 | `eval/label_role_family.py` | Interactive hand-labelling of a random sample | you | `skill_stats.population`, `skills`, `role_family` |
 | `eval/role_family.py` | Accuracy, per-family precision and recall, common mix-ups | you | `eval/labels.py`, `role_family`, `db` |
 
-| `tools/resume.py` | Read one resume (text): section headings, jobs and projects, skills per section, an evidence score per skill, and a list of problems when it cannot be read. Stores nothing, sends nothing | you, `eval/resume.py` | `skills` (vocabulary and matcher), `config/scoring.yaml` |
-| `eval/resume.py` | Section accuracy and skill precision/recall against hand-labelled resumes; writes an empty labels template | you | `resume`, `skills` |
+| `tools/resume.py` | Read one resume (text): section headings, jobs and projects with title, employer and dates, skills per section, and per skill an evidence score, months of use and last-used date; a list of problems when it cannot be read. Stores nothing, sends nothing | you, `eval/resume.py` | `skills` (vocabulary and matcher), `config/scoring.yaml` |
+| `eval/resume.py` | Section accuracy, skill precision/recall, and how many job titles, employers and dates were read right, against hand-labelled resumes; writes an empty labels template | you | `resume`, `skills` |
 
 `tools/hunt.py` imports the analysis modules inside its functions, so `skills.py` and
 `skill_stats.py` can import `hunt` for the dedupe key without an import cycle.
@@ -122,7 +122,7 @@ Configuration is data, not code:
 | `config/hunt.yaml` | Every pattern the eligibility filter uses |
 | `config/role_families.yaml` | The families and the ordered title rules |
 | `config/keywords.yaml` | The skill vocabulary: aliases, case rules, context rules, which terms are too broad to count |
-| `config/scoring.yaml` | The evidence weights: how much a skill counts by where it appears on a resume |
+| `config/scoring.yaml` | The evidence weights: how much a skill counts by where it appears on a resume, for how long and how recently |
 
 ## Data model
 
@@ -238,12 +238,32 @@ far more often than the code that applies them, and each change should come with
 posting sentence that motivated it as a test.
 
 **Evidence is scored by where a skill appears, not whether.** A skill named only in a
-skills list is a claim (0.2); the same skill used at an internship is a track record (1.0).
+skills list is a claim (0.2); the same skill used at a job is a track record (up to 1.0).
 A project counts 0.6 and coursework 0.3, and each further job or project that uses the
 skill adds 0.15, up to 1.0. The weights are judgement calls, so they live in
 `config/scoring.yaml` with their reasons and can be changed without touching code. Each
-score comes with a plain reason ("1 job, 2 projects, skills list") so it can be shown to
-the person and argued with.
+score comes with a plain reason ("1 job (4 months), 2 projects, skills list") so it can be
+shown to the person and argued with.
+
+**Each skill also gets months of use and a last-used date, as commercial parsers report.**
+The documented output of a commercial resume parser (Textkernel's) is, per skill, where it
+was found, how many months it was used and when it was last used. The reader produces the
+same three facts. Months are the calendar months of the jobs that mention the skill, with
+overlapping jobs counted once; last used is the end of the latest dated job, project or
+activity that mentions it. Both stop at today, so a job "to Present" or one ending next
+year counts only what has happened. They feed the score in two places: a job's base is
+scaled by length (one month 0.7, four months 0.78, a year or more in full), and a skill
+last used more than two years ago is reduced, down to half at six years. This follows the
+structure parsers and matching engines document. The numbers are this project's own: no
+vendor publishes its weights, and there is no single "ATS score" to copy.
+
+**Job title, employer and dates come from each job's heading lines.** Dates are read
+first and taken out (month and year, numeric months, terms such as "Summer 2026", year
+ranges, "Present"). What is left is split on dashes, pipes, commas and wide gaps, places
+are dropped ("Vancouver, BC", "Remote"), and the title is the piece that ends with a
+title noun such as Intern, Engineer or Assistant; the employer is the first other piece.
+The title is kept because matching a resume to a posting will compare job titles as well
+as skills. A title with no title noun is left unread, not guessed.
 
 **The resume reader uses rules, with headings as the anchor.** A section heading is a
 short line made only of heading words, so "Work Experience" starts a section and
@@ -252,8 +272,9 @@ with wrapped bullets kept with their bullet. Rules are free, instant and explain
 they keep the resume on the machine.
 
 **A resume the rules cannot read is reported, not guessed at.** There is no LLM step for
-resumes. When headings are not recognised, when jobs carry no dates, or when a section
-reads as one block, `resume.problems()` says so in plain words and says what to change.
+resumes. When headings are not recognised, when jobs carry no dates or only years, or
+when a section reads as one block, `resume.problems()` says so in plain words and says
+what to change. A job without dates is counted at the minimum length.
 An earlier version handed such resumes to an LLM to find the sections; it was removed
 because the honest and more useful answer is to tell the person. Commercial resume
 parsers, which most employers' applicant tracking systems rely on, depend on the same
@@ -310,7 +331,17 @@ is checked against labels that disagree with the tool.
 - Splitting jobs and projects relies on bullets, dates and blank lines. A resume pasted as
   one unbroken paragraph per section counts as one job or project.
 - Three evidence weights (activities, certifications, summary lines) were not in the
-  original design and were set by analogy.
+  original design and were set by analogy. The length and recency numbers were added later
+  and are also judgement calls; none of them has been checked against real resumes.
+- Months of use count the whole job for every skill the job mentions, whether the skill
+  was used daily or once. Projects carry no months, only a last-used date, and a project
+  dated with a year alone is taken to run to the end of that year.
+- Year-only dates give a rough length ("2024 - 2026" counts as 24 months) and a single
+  year gives none. "Spring" is read as January to April, which is wrong for schools whose
+  spring term is May to August.
+- Titles are recognised by a list of title nouns, so an unusual title ("Platform
+  Wrangler") is not read, and a team name after the title can be taken for the employer.
+  How often this happens on real resumes is not measured yet.
 - Without the LLM fallback, roles with generic titles stay in `general_swe`, which keeps
   full-stack, backend, frontend and mobile small. With it (388 postings read by
   2026-12-26, 187 moved out of `general_swe`), those families are larger, but its answers

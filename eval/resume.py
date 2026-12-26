@@ -18,6 +18,9 @@ A labelled resume is two files side by side:
         skills:                      # skills the reader finds in each section
           experience: [Python, Docker]
           skills: [Python, Java, Git]
+        jobs:                        # optional: each job under experience, top to bottom
+          - {title: Software Intern, employer: Acme, start: 2026-05, end: 2026-08}
+          - {title: Research Assistant, employer: Example Lab, start: 2025-09, end: present}
 
 Label by reading the resume, not by running the tool first, or the labels just repeat
 the tool's own mistakes. Skill names follow config/keywords.yaml; a skill that is not in
@@ -25,11 +28,16 @@ that vocabulary can still be written down, and the report lists it as one the re
 could not have found. Broad domain words (`kind: domain` in the vocabulary, such as
 "Backend" or "Cloud") are left out on both sides: they are not skills in the tables either.
 
+Job dates are written YYYY-MM, or YYYY when the resume gives only a year; `end: present`
+for a job still running. Leave `jobs` out and that resume is skipped for the job measure.
+
 What is reported:
   section accuracy   share of non-empty lines put in the right section
   skill mentions     precision and recall over (section, skill) pairs
   skills anywhere    the same, ignoring which section: separates "missed the skill" from
                      "found it in the wrong section"
+  jobs               of the labelled jobs, how many got the right title, employer and dates
+                     (counts only; the report never prints a title or an employer)
 """
 
 from __future__ import annotations
@@ -38,6 +46,7 @@ import argparse
 import sys
 from collections import Counter
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 
 import yaml
@@ -58,8 +67,28 @@ def load_labels(path: Path) -> dict:
     for section in found:
         if section not in resume.SECTIONS:
             raise ValueError(f"{path.name}: unknown section {section!r} under skills")
+    jobs = data.get("jobs")
+    for job in jobs or []:
+        if not isinstance(job, dict) or not set(job) <= {"title", "employer", "start", "end"}:
+            raise ValueError(f"{path.name}: bad job entry {job!r}")
     return {"sections": sorted(((i["line"], i["section"]) for i in sections)),
-            "skills": {s: list(v or []) for s, v in found.items()}}
+            "skills": {s: list(v or []) for s, v in found.items()},
+            "jobs": None if jobs is None else list(jobs)}
+
+
+def _same_text(a, b) -> bool:
+    norm = lambda x: " ".join(str(x or "").lower().replace("—", "-").replace("–", "-").split())
+    return norm(a) == norm(b)
+
+
+def _written(entry: resume.Entry) -> tuple[str, str]:
+    """An entry's dates the way a labels file writes them."""
+    if entry.start is None:
+        return "", ""
+    if not entry.precise:
+        return str(entry.start[0]), str(entry.end[0])
+    end = "present" if entry.current else f"{entry.end[0]}-{entry.end[1]:02d}"
+    return f"{entry.start[0]}-{entry.start[1]:02d}", end
 
 
 def _gold_section(boundaries: list[tuple[int, str]], number: int) -> str:
@@ -87,6 +116,11 @@ class Report:
     wrong_section: Counter = field(default_factory=Counter)  # (labelled section, tool's section)
     unknown: Counter = field(default_factory=Counter)       # labelled skills missing from the vocabulary
     per_resume: list[tuple[str, float, float | None, float | None]] = field(default_factory=list)
+    jobs_labelled: int = 0       # jobs in the labels files that have a `jobs` list
+    jobs_read: int = 0           # jobs the reader found in those same resumes
+    titles_right: int = 0
+    employers_right: int = 0
+    dates_right: int = 0
 
     @staticmethod
     def _ratio(a: int, b: int) -> float | None:
@@ -113,8 +147,17 @@ class Report:
         return self._ratio(self.skill_tp, self.skill_tp + self.skill_fn)
 
 
-def score_one(name: str, text: str, labels: dict, report: Report) -> None:
+def score_one(name: str, text: str, labels: dict, report: Report, today: date | None = None) -> None:
     lines = resume.parse(text)
+    if labels.get("jobs") is not None:
+        read = [e for e in resume.read_entries(lines, today) if e.section == resume.EXPERIENCE]
+        report.jobs_labelled += len(labels["jobs"])
+        report.jobs_read += len(read)
+        for gold, got in zip(labels["jobs"], read):       # in order; a split or merged job throws off the rest
+            report.titles_right += _same_text(gold.get("title"), got.title)
+            report.employers_right += _same_text(gold.get("employer"), got.employer)
+            report.dates_right += (_same_text(gold.get("start"), _written(got)[0])
+                                   and _same_text(gold.get("end"), _written(got)[1]))
     canonical = {sk.term.lower(): sk.term for sk in skills.load_vocabulary()}
     domain = {sk.term for sk in skills.load_vocabulary() if sk.kind == "domain"}
 
@@ -160,14 +203,14 @@ def score_one(name: str, text: str, labels: dict, report: Report) -> None:
                               Report._ratio(len(tp), len(tp) + len(fp)), Report._ratio(len(tp), len(tp) + len(fn))))
 
 
-def score(directory: Path | str = RESUMES_DIR) -> Report:
+def score(directory: Path | str = RESUMES_DIR, today: date | None = None) -> Report:
     report = Report()
     directory = Path(directory)
     for labels_path in sorted(directory.glob(f"*{LABEL_SUFFIX}")):
         text_path = labels_path.with_name(labels_path.name[: -len(LABEL_SUFFIX)] + ".txt")
         if not text_path.exists():
             raise FileNotFoundError(f"{labels_path.name} has no {text_path.name} beside it")
-        score_one(text_path.stem, text_path.read_text(encoding="utf-8"), load_labels(labels_path), report)
+        score_one(text_path.stem, text_path.read_text(encoding="utf-8"), load_labels(labels_path), report, today)
     return report
 
 
@@ -187,9 +230,12 @@ def format_report(r: Report, *, top: int = 10) -> str:
         f"  ({r.pair_tp} right, {r.pair_fp} extra, {r.pair_fn} missed; a mention is a skill in a section)",
         f"  skills anywhere    precision {_pct(r.skill_precision)}, recall {_pct(r.skill_recall)}"
         f"  ({r.skill_tp} right, {r.skill_fp} extra, {r.skill_fn} missed)",
-        "",
-        "  per resume            sections   precision   recall",
     ]
+    if r.jobs_labelled:
+        n = r.jobs_labelled
+        out.append(f"  jobs               {n} labelled, {r.jobs_read} read: title right {r.titles_right} of {n}, "
+                   f"employer right {r.employers_right} of {n}, dates right {r.dates_right} of {n}")
+    out += ["", "  per resume            sections   precision   recall"]
     for name, acc, p, rec in r.per_resume:
         out.append(f"    {name:<20}{_pct(acc):>8}{_pct(p):>12}{_pct(rec):>9}")
     for title, counter in (("missed (labelled, not found)", r.missed), ("extra (found, not labelled)", r.extra)):
@@ -219,6 +265,11 @@ def template(text: str, name: str) -> str:
         "skills:",
     ]
     out += [f"  {section}: []" for section in resume.SECTIONS]
+    out += ["",
+            "# jobs: each job under experience, top to bottom. Dates as YYYY-MM (YYYY if the resume",
+            "# gives only a year); end: present for a job still running. Example:",
+            "#   - {title: Software Intern, employer: Acme, start: 2026-05, end: 2026-08}",
+            "jobs: []"]
     out += ["", "# The resume, numbered:"]
     out += [f"# {n:>3}: {line}" for n, line in enumerate(text.splitlines(), start=1)]
     return "\n".join(out) + "\n"

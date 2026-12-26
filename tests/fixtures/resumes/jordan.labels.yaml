@@ -19,3 +19,6 @@ skills:
   projects: [TypeScript, React, Node.js, GitHub Actions, Python, SQLite, SQL]
   activities: [Git, Python]
   certifications: [AWS, Cloud Practitioner]
+jobs:
+  - {title: Software Engineering Intern, employer: Northwind Robotics, start: 2026-05, end: 2026-08}
+  - {title: Research Assistant, employer: Example University Robotics Lab, start: 2026-01, end: 2026-04}

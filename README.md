@@ -31,8 +31,8 @@ How the pieces fit together, the data model and the reasons behind the design ar
 | Role family | `tools/role_family.py`, `config/role_families.yaml` | Sorts each posting into one of ten role families (full-stack, backend, frontend, mobile, data science, ML/AI, data engineering, QA/test, DevOps/cloud, embedded) by ordered title rules. Generic titles go to a "general" bucket instead of being guessed. |
 | Skills | `tools/skills.py`, `config/keywords.yaml` | Finds the skills each posting mentions and whether they sit under requirements or nice-to-haves. Short names like Go, R and C only count next to other languages. |
 | Skill demand | `tools/skill_stats.py` | For each role family, the share of postings that mention each skill, with the number of postings behind it. Families with fewer than 30 postings say "not enough data". |
-| Read a resume | `tools/resume.py`, `config/scoring.yaml` | Splits a resume (plain text) into sections and into separate jobs and projects, finds skills with the same vocabulary the postings use, and gives each skill an evidence score from 0 to 1: used at a job 1.0, in a project 0.6, coursework 0.3, only in a skills list 0.2, plus 0.15 for each further job or project. The resume is handled in memory and never stored, logged or sent anywhere. A resume it cannot read (unrecognised headings, jobs without dates) is not guessed at: it says what could not be read and what to change. |
-| Measure | `eval/` | A labelling script for hand-labelling a random sample of postings, and a command that prints the classifier's accuracy against those labels. For resumes, a command that prints section accuracy and skill precision and recall against hand-labelled resumes. |
+| Read a resume | `tools/resume.py`, `config/scoring.yaml` | Splits a resume (plain text) into sections and into separate jobs and projects, reads each job's title, employer and dates, and finds skills with the same vocabulary the postings use. Each skill gets what commercial resume parsers report (where it was found, months of use, last used) and an evidence score from 0 to 1: used at a job up to 1.0 (0.78 for a four-month internship, in full from a year), in a project 0.6, coursework 0.3, only in a skills list 0.2, plus 0.15 for each further job or project, and less if it was last used more than two years ago. The resume is handled in memory and never stored, logged or sent anywhere. A resume it cannot read (unrecognised headings, jobs without dates or with years only) is not guessed at: it says what could not be read and what to change. |
+| Measure | `eval/` | A labelling script for hand-labelling a random sample of postings, and a command that prints the classifier's accuracy against those labels. For resumes, a command that prints section accuracy, skill precision and recall, and how many job titles, employers and dates were read right, against hand-labelled resumes. |
 
 A full run on 2026-12-25 read about 28,900 postings from the seven sources and kept the
 3,444 that are technical internships. 1,339 of those have their posting text so far, which
@@ -99,7 +99,7 @@ answers are saved, so a later plain `analyze` reuses them and sends nothing.
 | `config/hunt.yaml` | The filter: internship title patterns, eligibility and sponsorship phrases, and which company tiers count in each region. |
 | `config/role_families.yaml` | The role families and the ordered title rules that assign them. |
 | `config/keywords.yaml` | The skill vocabulary: aliases, case rules, and the context rules for short names. |
-| `config/scoring.yaml` | How much a skill counts by where it appears on a resume. |
+| `config/scoring.yaml` | How much a skill counts by where it appears on a resume, for how long and how recently. |
 
 ## How the filter decides
 
@@ -137,7 +137,7 @@ tools/
   llm_family.py    optional LLM fallback for generic titles (cached, capped)
   skills.py        skills per posting, required vs nice-to-have
   skill_stats.py   per-family skill demand table
-  resume.py        read a resume: sections, jobs and projects, evidence score per skill
+  resume.py        read a resume: sections, jobs (title, employer, dates), evidence per skill
 eval/              hand-labelling script, classifier accuracy, resume-reader accuracy
 config/            companies, filter rules, role families, skill vocabulary, evidence weights
 tests/             pytest; recorded API fixtures in tools/scrapers/fixtures/, others in tests/fixtures/
